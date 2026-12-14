@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <climits>
+#include <iterator>
 #include <locale>
 #include <sstream>
 #include <windows.h>
@@ -18,36 +20,24 @@ static bool all_digits(const std::wstring& s) {
     return true;
 }
 
-static int parse_timestamp(const std::wstring& s) {
-    // "[mm:ss.xx]" or "[mm:ss.xxx]"
-    if (s.size() < 4 || s[0] != L'[')
-        return -1;
-    auto close = s.find(L']', 1);
-    if (close == std::wstring::npos)
-        return -1;
-    auto inner = s.substr(1, close - 1);
-    auto dot = inner.find(L'.');
-    if (dot == std::wstring::npos) {
-        // "[mm:ss]"
-        auto colon = inner.find(L':');
-        if (colon == std::wstring::npos) return -1;
-        if (!all_digits(inner.substr(0, colon)) ||
-            !all_digits(inner.substr(colon + 1))) return -1;
-        int min = std::wcstol(inner.substr(0, colon).c_str(), nullptr, 10);
-        int sec = std::wcstol(inner.substr(colon + 1).c_str(), nullptr, 10);
-        return (min * 60 + sec) * 1000;
-    }
-    auto colon = inner.find(L':');
+static int parse_timestamp(const std::wstring& inner) {
+    const auto colon = inner.find(L':');
     if (colon == std::wstring::npos) return -1;
-    if (!all_digits(inner.substr(0, colon)) ||
-        !all_digits(inner.substr(colon + 1, dot - colon - 1)) ||
-        !all_digits(inner.substr(dot + 1))) return -1;
-    int min  = std::wcstol(inner.substr(0, colon).c_str(), nullptr, 10);
-    int sec  = std::wcstol(inner.substr(colon + 1, dot - colon - 1).c_str(), nullptr, 10);
-    int frac = std::wcstol(inner.substr(dot + 1).c_str(), nullptr, 10);
-    // Normalise to milliseconds (2-digit or 3-digit fraction)
-    if (inner.size() - dot - 1 == 2) frac *= 10;
-    return (min * 60 + sec) * 1000 + frac;
+    const auto dot = inner.find(L'.', colon + 1);
+    const auto minutes = inner.substr(0, colon);
+    const auto seconds = inner.substr(colon + 1, dot == std::wstring::npos
+        ? std::wstring::npos : dot - colon - 1);
+    if (!all_digits(minutes) || !all_digits(seconds)) return -1;
+
+    int fraction_ms = 0;
+    if (dot != std::wstring::npos) {
+        const auto fraction = inner.substr(dot + 1);
+        if (!all_digits(fraction)) return -1;
+        fraction_ms = std::stoi((fraction + L"000").substr(0, 3));
+    }
+    const int64_t ms = (std::wcstol(minutes.c_str(), nullptr, 10) * int64_t{60}
+        + std::wcstol(seconds.c_str(), nullptr, 10)) * 1000 + fraction_ms;
+    return ms <= INT_MAX ? static_cast<int>(ms) : -1;
 }
 
 static std::wstring trim(const std::wstring& s) {
@@ -57,41 +47,33 @@ static std::wstring trim(const std::wstring& s) {
     return s.substr(b, e - b);
 }
 
-// Enhanced LRC word timestamps look like <mm:ss[.fff]> (fraction precision
-// varies: <03:46.300>, <03:46.3>, <03:46>). Strip them from the displayed
-// text; word-level highlighting is not implemented yet. A colon is required
-// so ordinary text like "<3" or "<1.2>" is never mistaken for a tag.
-static std::wstring strip_word_tags(const std::wstring& s) {
-    std::wstring out;
-    out.reserve(s.size());
-    size_t i = 0;
-    while (i < s.size()) {
-        if (s[i] == L'<') {
-            auto close = s.find(L'>', i + 1);
-            if (close != std::wstring::npos) {
-                std::wstring inner = s.substr(i + 1, close - i - 1);
-                auto colon = inner.find(L':');
-                if (colon != std::wstring::npos) {
-                    std::wstring sec = inner.substr(colon + 1);
-                    auto dot = sec.find(L'.');
-                    bool ok = all_digits(inner.substr(0, colon));
-                    if (ok && dot == std::wstring::npos) {
-                        ok = all_digits(sec);
-                    } else if (ok) {
-                        ok = all_digits(sec.substr(0, dot)) &&
-                             all_digits(sec.substr(dot + 1)) &&
-                             sec.find(L'.', dot + 1) == std::wstring::npos;
-                    }
-                    if (ok) {
-                        i = close + 1;   // skip the whole <...> tag
-                        continue;
-                    }
+// Keep inline timestamps as UTF-16 text ranges while removing the tags.
+static LyricLine parse_word_tags(const std::wstring& text, int line_ms) {
+    LyricLine line;
+    line.time_ms = line_ms;
+    line.text.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        if (text[i] == L'<') {
+            const auto close = text.find_first_of(L"<>", i + 1);
+            if (close != std::wstring::npos && text[close] == L'>') {
+                const int timestamp = parse_timestamp(text.substr(i + 1, close - i - 1));
+                if (timestamp >= 0) {
+                    if (line.words.empty() && !line.text.empty())
+                        line.words.push_back({0, 0, static_cast<uint32_t>(line.text.size())});
+                    const int offset = timestamp - line_ms;
+                    if (!line.words.empty()) line.words.back().end_offset_ms = offset;
+                    line.words.push_back({offset, static_cast<uint32_t>(line.text.size()), 0});
+                    i = close + 1;
+                    continue;
                 }
             }
         }
-        out += s[i++];
+        line.text += text[i++];
+        if (!line.words.empty()) ++line.words.back().length;
     }
-    return out;
+    line.words.erase(std::remove_if(line.words.begin(), line.words.end(),
+        [](const LyricWord& word) { return word.length == 0; }), line.words.end());
+    return line;
 }
 
 static bool parse_meta(const std::wstring& line, LyricData& out) {
@@ -130,7 +112,7 @@ bool ParseLRC(const std::wstring& content, LyricData& out) {
     std::wistringstream iss(content);
     std::wstring line;
     std::vector<LyricLine> raw;
-    std::vector<bool> raw_timed;   // parallel: entry came from a timestamp tag
+    std::vector<LyricLine> untimed;
 
     while (std::getline(iss, line)) {
         line = trim(line);
@@ -142,8 +124,7 @@ bool ParseLRC(const std::wstring& content, LyricData& out) {
         while (pos < line.size() && line[pos] == L'[') {
             auto close = line.find(L']', pos);
             if (close == std::wstring::npos) break;
-            auto tag = line.substr(pos, close - pos + 1);
-            auto t = parse_timestamp(tag);
+            const int t = parse_timestamp(line.substr(pos + 1, close - pos - 1));
             if (t >= 0) {
                 stamps.push_back(t);
                 pos = close + 1;
@@ -153,51 +134,39 @@ bool ParseLRC(const std::wstring& content, LyricData& out) {
         }
 
         if (!stamps.empty()) {
-            auto text = trim(line.substr(pos));
-            text = strip_word_tags(text);
-            // Ignore empty lyric lines (e.g. "[00:05.00]") - they carry no
-            // text and would otherwise blank the display.
-            if (!text.empty()) {
-                for (int t : stamps) {
-                    raw.push_back({t, text});
-                    raw_timed.push_back(true);
+            auto parsed = parse_word_tags(trim(line.substr(pos)), stamps.front());
+            if (!trim(parsed.text).empty()) {
+                for (int timestamp : stamps) {
+                    parsed.time_ms = timestamp;
+                    raw.push_back(parsed);
                     ++out.timed_lines;
                 }
             }
-        } else {
-            // Not a timed line - maybe meta
-            if (!parse_meta(line, out)) {
-                // Fallback: treat as untimed lyric
-                raw.push_back({0, strip_word_tags(line)});
-                raw_timed.push_back(false);
-            }
+        } else if (!parse_meta(line, out)) {
+            auto parsed = parse_word_tags(line, 0);
+            parsed.words.clear();
+            untimed.push_back(std::move(parsed));
         }
     }
 
-    std::sort(raw.begin(), raw.end(),
-              [](const LyricLine& a, const LyricLine& b) { return a.time_ms < b.time_ms; });
+    std::stable_sort(raw.begin(), raw.end(),
+        [](const LyricLine& a, const LyricLine& b) { return a.time_ms < b.time_ms; });
 
-    // Bilingual LRCs repeat the same timestamp twice: first the original,
-    // then the translation. Merge such pairs into one entry. Lines without a
-    // translation keep an empty translation (pairs are not required). Only
-    // entries that came from real timestamp tags are paired - untimed
-    // plain-text fallback lines (time 0) must stay separate.
+    // The first timed entry is the original and the second is its translation.
     std::vector<LyricLine> merged;
-    merged.reserve(raw.size());
-    bool prev_timed = false;
-    for (size_t i = 0; i < raw.size(); ++i) {
-        const auto& ln = raw[i];
-        if (!merged.empty() && prev_timed && raw_timed[i] &&
-            merged.back().time_ms == ln.time_ms) {
-            if (merged.back().translation.empty() && merged.back().text != ln.text)
-                merged.back().translation = ln.text;
-            // duplicate timestamp with identical text (or an extra 3rd line):
-            // keep the first entry and ignore the rest
+    merged.reserve(raw.size() + untimed.size());
+    for (auto& line : raw) {
+        if (!merged.empty() && merged.back().time_ms == line.time_ms) {
+            if (merged.back().translation.empty() && merged.back().text != line.text) {
+                merged.back().translation = std::move(line.text);
+                merged.back().translation_words = std::move(line.words);
+            }
         } else {
-            merged.push_back(ln);
+            merged.push_back(std::move(line));
         }
-        prev_timed = raw_timed[i];
     }
+    merged.insert(merged.begin(), std::make_move_iterator(untimed.begin()),
+                  std::make_move_iterator(untimed.end()));
 
     out.lines = std::move(merged);
     return !out.lines.empty();

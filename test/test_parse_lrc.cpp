@@ -95,10 +95,16 @@ static void CheckEnhancedBilingual(const std::string& path) {
     const bool ok = ParseLRC(ReadFile(path), data);
     // 9 original+translation pairs plus one original-only line:
     // 19 timed entries in total, merged into 10 lines. Word tags must be
-    // stripped from the originals and the translation pairing preserved.
+    // hidden from the display while timing and translation pairing are preserved.
     const bool pass = ok &&
         data.timed_lines == 19 && data.lines.size() == 10 &&
         data.lines[0].time_ms == 20570 &&
+        data.lines[0].words.size() == 9 &&
+        data.lines[0].words[0].offset_ms == 0 &&
+        data.lines[0].words[1].offset_ms == 360 &&
+        data.lines[0].words[1].start == 1 &&
+        data.lines[0].words[1].length == 1 &&
+        data.lines[0].translation_words.empty() &&
         data.lines[0].text ==
             L"\u521D\u3081\u3066\u306E\u30EB\u30FC\u30D6\u30EB\u306F" &&
         data.lines[0].translation ==
@@ -109,6 +115,36 @@ static void CheckEnhancedBilingual(const std::string& path) {
     std::printf("%-40s %s timed=%d lines=%d\n", path.c_str(),
                 pass ? "OK  " : "FAIL", data.timed_lines,
                 static_cast<int>(data.lines.size()));
+    if (!pass) ++g_failures;
+}
+
+static void CheckWordRanges() {
+    LyricData data;
+    const bool ok = ParseLRC(
+        L"[offset:250]\n"
+        L"[00:01][00:05]<00:01.1>\U0001F600 <00:01.25>word<00:02>\n"
+        L"[00:05]<00:05.1>one <00:05.250>two\n"
+        L"[00:08]Plain <3",
+        data);
+    const bool pass = ok && data.offset_ms == 250 && data.lines.size() == 3 &&
+        data.lines[0].words.size() == 2 &&
+        data.lines[0].words[0].offset_ms == 100 &&
+        data.lines[0].words[0].length == 3 &&
+        data.lines[0].words[0].end_offset_ms == 250 &&
+        data.lines[0].words[1].offset_ms == 250 &&
+        data.lines[0].words[1].start == 3 &&
+        data.lines[0].words[1].end_offset_ms == 1000 &&
+        data.lines[1].time_ms == 5000 &&
+        data.lines[1].words.size() == 2 &&
+        data.lines[1].words[1].offset_ms == 250 &&
+        data.lines[1].words[1].end_offset_ms == 1000 &&
+        data.lines[1].translation == L"one two" &&
+        data.lines[1].translation_words.size() == 2 &&
+        data.lines[1].translation_words[1].start == 4 &&
+        data.lines[1].translation_words[1].offset_ms == 250 &&
+        !data.lines[1].translation_words[1].end_offset_ms &&
+        data.lines[2].text == L"Plain <3" && data.lines[2].words.empty();
+    std::printf("%-40s %s\n", "(enhanced lrc word ranges)", pass ? "OK  " : "FAIL");
     if (!pass) ++g_failures;
 }
 
@@ -129,6 +165,7 @@ int main(int argc, char** argv) {
     CheckSynced(test_dir + "\\bilingual.lrc");
     CheckSynced(test_dir + "\\dummy.lrc");
     CheckEnhancedBilingual(test_dir + "\\enhanced_bilingual.lrc");
+    CheckWordRanges();
 
     // Enhanced LRC: inline <mm:ss.fff> word timestamps must be stripped from
     // the display text (fraction precision varies).

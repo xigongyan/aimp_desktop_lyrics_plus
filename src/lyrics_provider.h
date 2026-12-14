@@ -1,14 +1,24 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+struct LyricWord {
+    int offset_ms;
+    uint32_t start;
+    uint32_t length;
+    std::optional<int> end_offset_ms;
+};
 
 struct LyricLine {
     int time_ms = 0;
     std::wstring text;        // original text
     std::wstring translation; // translation of the same line (bilingual LRC,
                               // may be empty when the line has no translation)
+    std::vector<LyricWord> words;
+    std::vector<LyricWord> translation_words;
 };
 
 struct LyricData {
