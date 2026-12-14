@@ -1,4 +1,7 @@
 #include "options_frame.h"
+#include <commdlg.h>
+#include <filesystem>
+#include <wrl/client.h>
 #include "font_dialog.h"
 #include "plugin.h"
 #include <algorithm>
@@ -19,6 +22,34 @@ const LyricColorPreset kLyricColorPresets[] = {
     { L"ZTMY Purple",     {0.8588f, 0.5451f, 0.8784f, 1.0f}, {0.3569f, 0.2745f, 0.6549f, 1.0f} },
 };
 const int kLyricPresetCount = 6;
+
+namespace {
+enum SongStyleControl {
+    StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
+    DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle
+};
+
+struct SongStyleCaption {
+    const wchar_t* key;
+    const wchar_t* english;
+};
+
+constexpr SongStyleCaption kSongCaptions[] = {
+    {L"SongStyleName", L"Style name"}, {L"SaveStyleAs", L"Save Current Style As"},
+    {L"SavedStyles", L"Saved styles"}, {}, {L"EditSavedStyle", L"Edit"},
+    {L"DeleteSavedStyle", L"Delete"}, {L"ImportStyle", L"Import"},
+    {L"ExportStyle", L"Export"}, {L"DefaultSongStyle", L"Default style"}, {},
+    {L"SearchSong", L"Music"}, {}, {L"RefreshSongs", L"Refresh"},
+    {L"AssignedSongStyle", L"Style"}, {}
+};
+
+int SelectedItem(IAIMPUIWinControl* control) {
+    int index = -1;
+    if (control) control->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &index);
+    return index;
+}
+}
+
 
 // ---- IUnknown --------------------------------------------------------------
 
@@ -66,12 +97,17 @@ OptionsFrame::~OptionsFrame() {
     rel((IUnknown**)&m_glyph_reveal);
     rel((IUnknown**)&m_glyph_reveal_label);
     rel((IUnknown**)&m_glow);
+    rel((IUnknown**)&m_import_display);
+    rel((IUnknown**)&m_import_reveal);
+    rel((IUnknown**)&m_delete_display);
+    rel((IUnknown**)&m_delete_reveal);
     for (auto& input : m_glow_colors) input.ReleaseControls();
     for (auto*& control : m_glow_range_labels) rel((IUnknown**)&control);
     for (auto*& control : m_glow_ranges) rel((IUnknown**)&control);
     rel((IUnknown**)&m_display_mode_label);
     rel((IUnknown**)&m_lyric_display_group);
     rel((IUnknown**)&m_styles_scroll);
+    ReleaseSongStyleControls();
     rel((IUnknown**)&m_tab_about); rel((IUnknown**)&m_page_control);
     if (m_form) { static_cast<IUnknown*>(m_form)->Release(); m_form = nullptr; }
     rel((IUnknown**)&m_ui_svc);
@@ -299,9 +335,8 @@ void OptionsFrame::NotifyChanged() {
 
 // Copies the controls' current values into the theme and persists.
 // Called only from the SAVE notification (Apply / OK buttons).
-void OptionsFrame::Apply() {
-    if (!m_lyrics) return;
-    LyricTheme t = m_lyrics->GetTheme();   // copy, so SetTheme() can rebuild fonts
+LyricTheme OptionsFrame::ReadStyle() {
+    LyricTheme t = m_editor_source;
     int v = 0;
     // Size always comes from the spin (the font dialog transfers its pick there).
     if (m_font_sz && SUCCEEDED(m_font_sz->GetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, &v)) && v >= 8 && v <= 72) {
@@ -350,7 +385,33 @@ void OptionsFrame::Apply() {
         t.outline_next.a = t.text_next.a * 0.75f;
     }
     ApplyEffects(t);
-    m_lyrics->SetTheme(t);
+    if (t.color_scheme == kLyricCustomIndex) {
+        t.custom_text_current = t.text_current;
+        t.custom_text_current_end = t.text_current_end;
+        t.custom_text_next = t.text_next;
+        t.custom_text_next_end = t.text_next_end;
+    }
+    return t;
+}
+
+void OptionsFrame::Apply() {
+    if (!m_lyrics) return;
+    const auto t = ReadStyle();
+    m_editor_source = t;
+    if (!m_plugin) {
+        m_lyrics->SetTheme(t);
+    } else if (m_editing_style.empty()) {
+        m_plugin->SetBaseTheme(t);
+    } else {
+        auto styles = m_plugin->GetSongStyles();
+        styles.themes.insert_or_assign(m_editing_style, t);
+        if (!m_plugin->ReplaceSongStyles(std::move(styles))) {
+            const HWND owner = m_form ? m_form->GetHandle() : nullptr;
+            MessageBoxW(owner, Tr(L"StyleSaveFailed", L"The style settings could not be saved.").c_str(),
+                        Tr(L"TabSongStyles", L"Song Styles").c_str(), MB_OK | MB_ICONERROR);
+            return;
+        }
+    }
     m_background_color.color = t.background;
     RefreshColorInput(m_background_color);
     SetLyricColors(t);
@@ -378,18 +439,22 @@ void OptionsFrame::ApplyPinnedLocked() {
 // Reads the current (config-loaded) theme back into the controls.
 void OptionsFrame::InitControls() {
     if (!m_lyrics) return;
-    const LyricTheme& t = m_lyrics->GetTheme();
-    if (m_font_sz) m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, (int)t.font_size_normal);
-    if (m_opacity) m_opacity->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, (int)(t.text_current.a * 100));
-    UpdateOpacityLabel();
-    if (m_opacity_next) m_opacity_next->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, (int)(t.text_next.a * 100));
-    UpdateOpacityNextLabel();
+    EditStyle(m_plugin ? m_plugin->ActiveStyleName() : L"", m_lyrics->GetTheme());
     if (m_pin) m_pin->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
         m_lyrics->IsPinned() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     if (m_lock) m_lock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
         m_lyrics->IsLocked() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     if (m_show_trans) m_show_trans->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
         m_lyrics->IsShowTranslation() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
+}
+
+void OptionsFrame::InitStyleControls(const LyricTheme& t) {
+    m_editor_source = t;
+    if (m_font_sz) m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, (int)t.font_size_normal);
+    if (m_opacity) m_opacity->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, (int)std::lround(t.text_current.a * 100));
+    UpdateOpacityLabel();
+    if (m_opacity_next) m_opacity_next->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, (int)std::lround(t.text_next.a * 100));
+    UpdateOpacityNextLabel();
     if (m_show_background) m_show_background->SetValueAsInt32(
         AIMPUI_CHECKBOX_PROPID_STATE,
         t.background_enabled ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
@@ -429,7 +494,7 @@ void OptionsFrame::OnSchemeChanged() {
         m_lyric_colors[0].color = m_lyric_colors[3].color = p.color1;
         m_lyric_colors[1].color = m_lyric_colors[4].color = p.color2;
     } else {
-        const LyricTheme& t = m_lyrics->GetTheme();
+        const LyricTheme& t = m_editor_source;
         m_lyric_colors[0].color = t.custom_text_current;
         m_lyric_colors[1].color = t.custom_text_current_end;
         m_lyric_colors[3].color = t.custom_text_next;
@@ -477,12 +542,7 @@ void OptionsFrame::InitEffects(const LyricTheme& theme) {
     };
     check(m_highlight, theme.highlight_enabled);
     check(m_glow, theme.glow_enabled);
-    if (m_display_mode)
-        m_display_mode->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX,
-                                       static_cast<int>(theme.display_mode) - kFirstLyricDisplayMode);
-    if (m_glyph_reveal)
-        m_glyph_reveal->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX,
-                                        static_cast<int>(theme.glyph_reveal));
+    RefreshEffectChoices(theme);
     const LyricGlow* glows[] = {&theme.base_glow, &theme.played_glow};
     for (int i = 0; i < 2; ++i) {
         auto& input = m_glow_colors[i];
@@ -503,13 +563,12 @@ void OptionsFrame::ApplyEffects(LyricTheme& theme) {
     check(m_highlight, theme.highlight_enabled);
     check(m_glow, theme.glow_enabled);
     int value = 0;
-    if (m_display_mode && SUCCEEDED(m_display_mode->GetValueAsInt32(
-            AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &value)) &&
-        value >= 0 && value < kLyricDisplayModeCount)
-        theme.display_mode = LyricDisplayModeFromIndex(value + kFirstLyricDisplayMode);
-    if (m_glyph_reveal && SUCCEEDED(m_glyph_reveal->GetValueAsInt32(
-            AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &value)))
-        theme.glyph_reveal = GlyphRevealStyleFromIndex(value);
+    const int display = SelectedItem(m_display_mode);
+    if (display >= 0 && display < static_cast<int>(m_display_effect_ids.size()))
+        theme.display_mode = m_display_effect_ids[display];
+    const int reveal = SelectedItem(m_glyph_reveal);
+    if (reveal >= 0 && reveal < static_cast<int>(m_reveal_effect_ids.size()))
+        theme.glyph_reveal = m_reveal_effect_ids[reveal];
     LyricGlow* glows[] = {&theme.base_glow, &theme.played_glow};
     for (int i = 0; i < 2; ++i) {
         auto& input = m_glow_colors[i];
@@ -544,44 +603,123 @@ void OptionsFrame::LocalizeEffects() {
     }
 
     caption(m_glyph_reveal_label, AIMPUI_LABEL_PROPID_TEXT, L"GlyphRevealStyle", L"Word Highlight Style");
-    const auto localize_combo = [&](IAIMPUIWinControl* control, const auto& items, int fallback) {
+    caption(m_import_display, AIMPUI_BUTTON_PROPID_CAPTION, L"ImportDisplayEffect", L"Import Mode");
+    caption(m_import_display, AIMPUI_BUTTON_PROPID_CAPTION, L"ImportStyle", L"Import");
+    caption(m_import_reveal, AIMPUI_BUTTON_PROPID_CAPTION, L"ImportStyle", L"Import");
+    caption(m_delete_display, AIMPUI_BUTTON_PROPID_CAPTION, L"DeleteSavedStyle", L"Delete");
+    caption(m_delete_reveal, AIMPUI_BUTTON_PROPID_CAPTION, L"DeleteSavedStyle", L"Delete");
+    auto theme = m_editor_source;
+    const int display = SelectedItem(m_display_mode);
+    if (display >= 0 && display < static_cast<int>(m_display_effect_ids.size()))
+        theme.display_mode = m_display_effect_ids[display];
+    const int reveal = SelectedItem(m_glyph_reveal);
+    if (reveal >= 0 && reveal < static_cast<int>(m_reveal_effect_ids.size()))
+        theme.glyph_reveal = m_reveal_effect_ids[reveal];
+    RefreshEffectChoices(theme);
+}
+
+void OptionsFrame::RefreshEffectChoices(const LyricTheme& theme) {
+    if (!m_lyrics) return;
+    const auto& registry = m_lyrics->GetEffects();
+    const auto fill = [&](IAIMPUIWinControl* control, const auto& builtin, const auto& imported,
+                          const std::wstring& selected, std::vector<std::wstring>& ids) {
         if (!control) return;
         auto* combo = static_cast<IAIMPUIBaseComboBox*>(control);
-        int selected = fallback;
-        combo->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &selected);
+        combo->BeginUpdate();
         combo->Clear();
-        for (const auto& item : items) {
-            IAIMPString* label = S(Tr(item[0], item[1]).c_str());
-            combo->Add(label, 0);
-            label->Release();
+        ids.clear();
+        const auto add = [&](const auto& effects, bool localize) {
+            for (const auto& effect : effects) {
+                const auto& info = effect.info;
+                const auto label = localize && !info.translation_key.empty()
+                    ? Tr(info.translation_key.c_str(), info.name.c_str()) : info.name;
+                auto* text = S(label.c_str());
+                if (SUCCEEDED(combo->Add(text, 0))) ids.push_back(info.id);
+                text->Release();
+            }
+        };
+        add(builtin, true);
+        add(imported, false);
+        auto found = std::find(ids.begin(), ids.end(), selected);
+        if (found == ids.end() && !selected.empty()) {
+            const auto label = Tr(L"MissingEffect", L"Unavailable effect") + L" (" + selected + L")";
+            auto* text = S(label.c_str());
+            if (SUCCEEDED(combo->Add(text, 0))) ids.push_back(selected);
+            text->Release();
+            found = std::find(ids.begin(), ids.end(), selected);
         }
-        if (selected < 0 || selected >= static_cast<int>(std::size(items))) selected = fallback;
-        combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, selected);
+        combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX,
+            found == ids.end() ? -1 : static_cast<int>(found - ids.begin()));
+        combo->EndUpdate();
     };
+    fill(m_display_mode, registry.Builtin().displays, registry.Imported().displays,
+         theme.display_mode, m_display_effect_ids);
+    fill(m_glyph_reveal, registry.Builtin().reveals, registry.Imported().reveals,
+         theme.glyph_reveal, m_reveal_effect_ids);
+}
 
-    const wchar_t* modes[][2] = {
-        {L"ModeGentleRise", L"Gentle Rise"},
-        {L"ModeCrossfade", L"Crossfade"},
-        {L"ModeLineRelay", L"Two-Line Relay"},
-        {L"ModeSoftZoom", L"Soft Zoom"},
-        {L"ModeInstant", L"Instant Switch"},
-        {L"ModeDreamy", L"Dreamy Glow"},
-    };
-    static_assert(std::size(modes) == kLyricDisplayModeCount);
-    localize_combo(m_display_mode, modes,
-                   static_cast<int>(LyricDisplayMode::Crossfade) - kFirstLyricDisplayMode);
+void OptionsFrame::ImportEffects(EffectKind kind) {
+    if (!m_plugin) return;
+    wchar_t path[32768] = {};
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = m_form ? m_form->GetHandle() : nullptr;
+    dialog.lpstrFilter = L"AIMP Lyric Effects (*.aimpleffects)\0*.aimpleffects\0\0";
+    dialog.lpstrDefExt = L"aimpleffects";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_FILEMUSTEXIST;
+    if (!GetOpenFileNameW(&dialog)) return;
+    std::wstring error;
+    if (!m_plugin->ImportEffects(path, kind, error)) {
+        MessageBoxW(dialog.hwndOwner, error.c_str(), Tr(L"ImportEffectPack", L"Import Effect Pack").c_str(),
+                    MB_OK | MB_ICONERROR);
+        return;
+    }
+    LocalizeEffects();
+}
 
-    const wchar_t* styles[][2] = {
-        {L"RevealLeftToRight", L"Left-to-Right"},
-        {L"RevealSoftEdge", L"Soft Edge"},
-        {L"RevealDiagonal", L"Diagonal"},
-        {L"RevealBottomUp", L"Bottom-Up"},
-        {L"RevealInkSpread", L"Ink Spread"},
-        {L"RevealLightSweep", L"Light Sweep"},
-        {L"RevealFade", L"Whole-Glyph Fade"},
+void OptionsFrame::DeleteEffect(EffectKind kind) {
+    if (!m_plugin || !m_lyrics) return;
+    const bool display = kind == EffectKind::Display;
+    auto* combo = display ? m_display_mode : m_glyph_reveal;
+    const auto& ids = display ? m_display_effect_ids : m_reveal_effect_ids;
+    const int index = SelectedItem(combo);
+    if (index < 0 || index >= static_cast<int>(ids.size())) return;
+    const auto& id = ids[index];
+    auto remaining = m_lyrics->GetEffects();
+    auto effect = display ? remaining.Dependencies(id, L"") : remaining.Dependencies(L"", id);
+    const HWND owner = m_form ? m_form->GetHandle() : nullptr;
+    const auto title = Tr(L"DeleteSavedStyle", L"Delete");
+    if (!remaining.Remove(effect)) {
+        MessageBoxW(owner, Tr(L"EffectDeleteCustomOnly", L"Only imported effects can be deleted.").c_str(),
+                    title.c_str(), MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const auto references = [&](const LyricTheme& theme) {
+        return (display ? theme.display_mode : theme.glyph_reveal) == id;
     };
-    static_assert(std::size(styles) == static_cast<size_t>(GlyphRevealStyle::Count));
-    localize_combo(m_glyph_reveal, styles, 0);
+    std::wstring referenced_by;
+    if (references(m_plugin->GetBaseTheme()))
+        referenced_by += L"\n" + Tr(L"GlobalStyle", L"Global style");
+    for (const auto& [name, theme] : m_plugin->GetSongStyles().themes)
+        if (references(theme)) referenced_by += L"\n" + name;
+    if (!referenced_by.empty()) {
+        auto message = Tr(L"EffectDeleteInUse", L"This effect cannot be deleted while these styles use it.");
+        message += referenced_by;
+        MessageBoxW(owner, message.c_str(), title.c_str(), MB_OK | MB_ICONWARNING);
+        return;
+    }
+    if (!m_plugin->ReplaceEffects(std::move(remaining))) {
+        MessageBoxW(owner, Tr(L"EffectRemoveFailed", L"AIMP could not save the remaining effects.").c_str(),
+                    title.c_str(), MB_OK | MB_ICONERROR);
+        return;
+    }
+    const auto fallback = std::find(ids.begin(), ids.end(),
+                                    display ? kDefaultDisplayEffect : kDefaultRevealEffect);
+    if (fallback != ids.end())
+        combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, static_cast<int>(fallback - ids.begin()));
+    LocalizeEffects();
 }
 
 void OptionsFrame::UpdateEffectsEnabled() {
@@ -602,7 +740,365 @@ void OptionsFrame::UpdateEffectsEnabled() {
     }
 }
 
+void OptionsFrame::ReleaseSongStyleControls() {
+    for (auto*& control : m_song_style_controls) {
+        if (control) control->Release();
+        control = nullptr;
+    }
+    if (m_tab_song_styles) m_tab_song_styles->Release();
+    m_tab_song_styles = nullptr;
+    m_songs.clear();
+    m_song_search_labels.clear();
+    m_song_results.clear();
+    m_song_catalogue_loaded = false;
+    m_style_names.clear();
+}
+
+void OptionsFrame::LocalizeSongStyles() {
+    const auto caption = [&](IAIMPUIWinControl* control, int prop,
+                             const wchar_t* key, const wchar_t* english) {
+        if (!control) return;
+        auto* text = S(Tr(key, english).c_str());
+        control->SetValueAsObject(prop, text);
+        text->Release();
+    };
+    caption(m_tab_song_styles, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabSongStyles", L"Song Styles");
+    for (int i = 0; i < static_cast<int>(std::size(kSongCaptions)); ++i) {
+        const auto& info = kSongCaptions[i];
+        if (!info.key) continue;
+        int prop = AIMPUI_BUTTON_PROPID_CAPTION;
+        if (i == StyleName) prop = AIMPUI_EDIT_PROPID_TEXTHINT;
+        if (i == SavedLabel || i == DefaultLabel || i == SearchSongLabel || i == AssignmentLabel)
+            prop = AIMPUI_LABEL_PROPID_TEXT;
+        caption(m_song_style_controls[i], prop, info.key, info.english);
+    }
+    RefreshSongStyles();
+}
+
+void OptionsFrame::RefreshSongStyles() {
+    if (!m_plugin || !m_tab_song_styles) return;
+    m_refreshing_song_styles = true;
+    const int previous_style = SelectedItem(m_song_style_controls[SavedStyle]);
+    const std::wstring selected_name = previous_style > 0 &&
+        previous_style <= static_cast<int>(m_style_names.size()) ? m_style_names[previous_style - 1] : L"";
+    const auto& styles = m_plugin->GetSongStyles();
+    m_style_names.clear();
+    for (const auto& entry : styles.themes) m_style_names.push_back(entry.first);
+    const auto index_of = [&](const std::wstring& name) {
+        const auto found = std::find(m_style_names.begin(), m_style_names.end(), name);
+        return found == m_style_names.end() ? -1 : static_cast<int>(found - m_style_names.begin());
+    };
+    const auto set_items = [&](int id, const std::vector<std::wstring>& items,
+                               const std::wstring& first, int selected) {
+        auto* combo = static_cast<IAIMPUIBaseComboBox*>(m_song_style_controls[id]);
+        if (!combo) return;
+        combo->Clear();
+        const auto add = [&](const std::wstring& label) {
+            auto* text = S(label.c_str());
+            combo->Add(text, 0);
+            text->Release();
+        };
+        if (!first.empty()) add(first);
+        for (const auto& item : items) add(item);
+        combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, selected);
+    };
+    const auto global = Tr(L"GlobalStyle", L"Global style");
+    set_items(SavedStyle, m_style_names, global, index_of(selected_name) + 1);
+    for (const int id : {DeleteStyle, ExportStyle})
+        if (auto* control = m_song_style_controls[id])
+            control->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, index_of(selected_name) >= 0);
+    set_items(DefaultStyle, m_style_names, global,
+              index_of(styles.default_style) + 1);
+    set_items(AssignedStyle, m_style_names, Tr(L"UseDefaultStyle", L"Use default style"), 0);
+    m_refreshing_song_styles = false;
+    SyncSongAssignment();
+}
+
+namespace {
+std::wstring ReadSongSearchText(IAIMPUIWinControl* combo) {
+    Microsoft::WRL::ComPtr<IAIMPString> text;
+    if (combo && SUCCEEDED(combo->GetValueAsObject(AIMPUI_COMBOBOX_PROPID_TEXT, IID_IAIMPString,
+            reinterpret_cast<void**>(text.GetAddressOf()))) && text)
+        return std::wstring(text->GetData(), text->GetLength());
+    return {};
+}
+
+std::wstring FoldSongSearchText(std::wstring text) {
+    if (!text.empty()) CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+    return text;
+}
+}
+
+int OptionsFrame::SelectedSong() const {
+    auto* combo = m_song_style_controls[SearchSong];
+    const int index = SelectedItem(combo);
+    if (index < 0 || index >= static_cast<int>(m_song_results.size())) return -1;
+    const int song = m_song_results[index];
+    return ReadSongSearchText(combo) == m_songs[song].label ? song : -1;
+}
+
+void OptionsFrame::SearchSongs(bool reload) {
+    auto* combo = static_cast<IAIMPUIBaseComboBox*>(m_song_style_controls[SearchSong]);
+    if (!combo || !m_plugin) return;
+    const int selected = SelectedSong();
+    if (selected >= 0 && !reload) {
+        SyncSongAssignment();
+        return;
+    }
+    const auto selected_id = selected >= 0 ? m_songs[selected].id : std::wstring{};
+    const auto text = ReadSongSearchText(combo);
+    const auto query = FoldSongSearchText(TrimStyleText(text));
+    if (reload || (!m_song_catalogue_loaded && !query.empty())) {
+        m_songs = m_plugin->ListSongs();
+        m_song_catalogue_loaded = true;
+        m_song_search_labels.clear();
+        m_song_search_labels.reserve(m_songs.size());
+        for (const auto& song : m_songs) m_song_search_labels.push_back(FoldSongSearchText(song.label));
+    }
+
+    int caret = static_cast<int>(text.size());
+    int selection_length = 0;
+    combo->GetValueAsInt32(AIMPUI_BASEEDIT_PROPID_SELSTART, &caret);
+    combo->GetValueAsInt32(AIMPUI_BASEEDIT_PROPID_SELLENGTH, &selection_length);
+    m_refreshing_song_styles = true;
+    combo->BeginUpdate();
+    combo->Clear();
+    m_song_results.clear();
+    int selected_result = -1;
+    constexpr size_t max_results = 60;
+    for (int i = 0; i < static_cast<int>(m_songs.size()) && m_song_results.size() < max_results; ++i) {
+        if (m_song_search_labels[i].find(query) == std::wstring::npos) continue;
+        Microsoft::WRL::ComPtr<IAIMPString> label;
+        label.Attach(S(m_songs[i].label.c_str()));
+        if (FAILED(combo->Add(label.Get(), 0))) continue;
+        if (!selected_id.empty() && selected_id == m_songs[i].id)
+            selected_result = static_cast<int>(m_song_results.size());
+        m_song_results.push_back(i);
+    }
+    combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, selected_result);
+    if (selected_result < 0) {
+        Microsoft::WRL::ComPtr<IAIMPString> input;
+        input.Attach(S(text.c_str()));
+        combo->SetValueAsObject(AIMPUI_COMBOBOX_PROPID_TEXT, input.Get());
+        combo->SetValueAsInt32(AIMPUI_BASEEDIT_PROPID_SELSTART, caret);
+        combo->SetValueAsInt32(AIMPUI_BASEEDIT_PROPID_SELLENGTH, selection_length);
+    }
+    combo->EndUpdate();
+    m_refreshing_song_styles = false;
+    SyncSongAssignment();
+}
+
+void OptionsFrame::SyncSongAssignment() {
+    auto* combo = m_song_style_controls[AssignedStyle];
+    if (m_refreshing_song_styles || !combo || !m_plugin) return;
+    const int song = SelectedSong();
+    int index = 0;
+    if (song >= 0) {
+        const auto& assignments = m_plugin->GetSongStyles().assignments;
+        const auto assigned = assignments.find(m_songs[song].id);
+        if (assigned != assignments.end()) {
+            const auto style = std::find(m_style_names.begin(), m_style_names.end(), assigned->second);
+            if (style != m_style_names.end()) index = static_cast<int>(style - m_style_names.begin()) + 1;
+        }
+    }
+    m_refreshing_song_styles = true;
+    combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, index);
+    combo->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
+    m_refreshing_song_styles = false;
+}
+
+bool OptionsFrame::SaveNamedStyle(std::wstring name, const LyricTheme& theme, const EffectRegistry* effects) {
+    const HWND owner = m_form ? m_form->GetHandle() : nullptr;
+    auto styles = m_plugin->GetSongStyles();
+    name = TrimStyleText(std::move(name));
+    const auto title = Tr(L"TabSongStyles", L"Song Styles");
+    if (name.empty() || name.size() > 120) {
+        MessageBoxW(owner, Tr(L"StyleNameRequired", L"Enter a style name (1 to 120 characters).").c_str(),
+                    title.c_str(), MB_OK | MB_ICONINFORMATION);
+        return false;
+    }
+    if (styles.themes.count(name) && MessageBoxW(owner,
+            Tr(L"ConfirmReplaceStyle", L"Replace the existing style with this name?").c_str(),
+            title.c_str(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return false;
+    styles.themes.insert_or_assign(name, theme);
+    if (!m_plugin->ReplaceSongStyles(std::move(styles), effects)) {
+        MessageBoxW(owner, Tr(L"StyleSaveFailed", L"The style settings could not be saved.").c_str(),
+                    title.c_str(), MB_OK | MB_ICONERROR);
+        return false;
+    }
+    if (effects) LocalizeEffects();
+    RefreshSongStyles();
+    const auto found = std::find(m_style_names.begin(), m_style_names.end(), name);
+    if (auto* control = m_song_style_controls[SavedStyle])
+        control->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX,
+                                 static_cast<int>(found - m_style_names.begin()) + 1);
+    return true;
+}
+
+void OptionsFrame::EditStyle(const std::wstring& name, const LyricTheme& theme) {
+    m_editing_style = name;
+    InitStyleControls(theme);
+    if (auto* edit = m_song_style_controls[StyleName]) {
+        auto* text = S(name.c_str());
+        edit->SetValueAsObject(AIMPUI_BASEEDIT_PROPID_TEXT, text);
+        text->Release();
+    }
+}
+
+void OptionsFrame::RunSongStyleAction(int action) {
+    if (m_refreshing_song_styles || !m_plugin) return;
+    const HWND owner = m_form ? m_form->GetHandle() : nullptr;
+    if (action == SavedStyle) {
+        const bool named = SelectedItem(m_song_style_controls[SavedStyle]) > 0;
+        for (const int id : {DeleteStyle, ExportStyle})
+            if (auto* control = m_song_style_controls[id])
+                control->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, named);
+        return;
+    }
+    if (action == SearchSong || action == RefreshSongs) {
+        SearchSongs(action == RefreshSongs);
+        return;
+    }
+    if (action == SaveStyle) {
+        IAIMPString* value = nullptr;
+        if (auto* edit = m_song_style_controls[StyleName])
+            edit->GetValueAsObject(AIMPUI_BASEEDIT_PROPID_TEXT, IID_IAIMPString,
+                                   reinterpret_cast<void**>(&value));
+        std::wstring name;
+        if (value) {
+            name.assign(value->GetData(), value->GetLength());
+            value->Release();
+        }
+        name = TrimStyleText(std::move(name));
+        if (SaveNamedStyle(name, ReadStyle())) m_editing_style = name;
+        return;
+    }
+
+    const auto title = Tr(L"TabSongStyles", L"Song Styles");
+    const auto error = [&](const wchar_t* key, const wchar_t* fallback) {
+        MessageBoxW(owner, Tr(key, fallback).c_str(), title.c_str(), MB_OK | MB_ICONERROR);
+    };
+    auto styles = m_plugin->GetSongStyles();
+    const auto commit = [&] {
+        if (!m_plugin->ReplaceSongStyles(std::move(styles)))
+            error(L"StyleSaveFailed", L"The style settings could not be saved.");
+        RefreshSongStyles();
+    };
+    if (action == DefaultStyle || action == AssignedStyle) {
+        const int choice = SelectedItem(m_song_style_controls[action]);
+        if (choice < 0 || choice > static_cast<int>(m_style_names.size())) return;
+        const auto name = choice == 0 ? std::wstring{} : m_style_names[choice - 1];
+        if (action == DefaultStyle) {
+            if (styles.default_style == name) return;
+            styles.default_style = name;
+        } else {
+            const int song = SelectedSong();
+            if (song < 0) return;
+            const auto& id = m_songs[song].id;
+            if (name.empty()) styles.assignments.erase(id);
+            else styles.assignments.insert_or_assign(id, name);
+        }
+        if (!m_plugin->ReplaceSongStyles(std::move(styles))) {
+            error(L"StyleSaveFailed", L"The style settings could not be saved.");
+            RefreshSongStyles();
+            return;
+        }
+        return;
+    }
+
+    const int picked = SelectedItem(m_song_style_controls[SavedStyle]);
+    const bool has_style = picked > 0 && picked <= static_cast<int>(m_style_names.size());
+    const auto name = has_style ? m_style_names[picked - 1] : std::wstring{};
+    if (action == EditStyleButton) {
+        EditStyle(name, has_style ? styles.themes.at(name) : m_plugin->GetBaseTheme());
+        m_page_control->SetValueAsObject(AIMPUI_PAGECONTROL_PROPID_ACTIVE, m_tab_styles);
+        return;
+    }
+    if (action != ImportStyle && !has_style) return;
+    if (action == DeleteStyle) {
+        if (MessageBoxW(owner, Tr(L"ConfirmDeleteStyle",
+                L"Delete this style? Songs that use it will follow the default style.").c_str(),
+                title.c_str(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
+        styles.themes.erase(name);
+        if (m_editing_style == name) EditStyle(L"", m_plugin->GetBaseTheme());
+        if (styles.default_style == name) styles.default_style.clear();
+        for (auto it = styles.assignments.begin(); it != styles.assignments.end();) {
+            if (it->second == name) it = styles.assignments.erase(it);
+            else ++it;
+        }
+        commit();
+        return;
+    }
+
+    const auto check_effects = [&](const LyricTheme& theme, const EffectRegistry& registry) {
+        const auto missing = MissingStyleEffects(theme, registry);
+        if (missing.empty()) return true;
+        auto message = Tr(L"StyleMissingEffects",
+            L"This style requires effects that are unavailable. Import the effect pack first, or use a style bundle.");
+        for (const auto& id : missing) message += L"\n" + id;
+        MessageBoxW(owner, message.c_str(), title.c_str(), MB_OK | MB_ICONWARNING);
+        return false;
+    };
+    wchar_t path[32768] = {};
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.nFilterIndex = 1;
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+    if (action == ImportStyle) {
+        dialog.lpstrFilter =
+            L"AIMP Lyric Files\0*.aimplbundle;*.aimplstyle;*.aimpleffects\0"
+            L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
+            L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0"
+            L"Effect Pack (*.aimpleffects)\0*.aimpleffects\0\0";
+        dialog.Flags |= OFN_FILEMUSTEXIST;
+        if (!GetOpenFileNameW(&dialog)) return;
+        if (_wcsicmp(std::filesystem::path(path).extension().c_str(), L".aimpleffects") == 0) {
+            std::wstring reason;
+            if (m_plugin->ImportEffects(path, std::nullopt, reason)) LocalizeEffects();
+            else MessageBoxW(owner, reason.c_str(), title.c_str(), MB_OK | MB_ICONERROR);
+            return;
+        }
+        std::wstring imported_name;
+        LyricTheme imported;
+        EffectPack pack;
+        if (!ImportSongStyleBundle(path, imported_name, imported, pack)) {
+            error(L"StyleImportFailed", L"Could not read this AIMP lyric style or bundle.");
+            return;
+        }
+        auto registry = m_lyrics->GetEffects();
+        std::wstring reason;
+        if (!registry.Add(pack, &reason)) {
+            MessageBoxW(owner, reason.c_str(), title.c_str(), MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!check_effects(imported, registry)) return;
+        const auto& previous = m_lyrics->GetEffects().Imported();
+        const bool added = registry.Imported().displays.size() != previous.displays.size() ||
+                           registry.Imported().reveals.size() != previous.reveals.size();
+        SaveNamedStyle(std::move(imported_name), imported, added ? &registry : nullptr);
+    } else if (action == ExportStyle) {
+        const auto& theme = styles.themes.at(name);
+        const auto& effects = m_lyrics->GetEffects();
+        if (!check_effects(theme, effects)) return;
+        dialog.lpstrFilter = L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
+                             L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0\0";
+        dialog.lpstrDefExt = L"aimplbundle";
+        dialog.Flags |= OFN_OVERWRITEPROMPT;
+        if (!GetSaveFileNameW(&dialog)) return;
+        const auto extension = std::filesystem::path(path).extension();
+        const bool standalone = _wcsicmp(extension.c_str(), L".aimplstyle") == 0 ||
+            (dialog.nFilterIndex == 2 && _wcsicmp(extension.c_str(), L".aimplbundle") != 0);
+        const bool saved = standalone ? ExportSongStyle(path, name, theme) :
+            ExportSongStyleBundle(path, name, theme, effects.Dependencies(theme.display_mode, theme.glyph_reveal));
+        if (!saved) error(L"StyleExportFailed", L"Could not write the style file.");
+    }
+}
+
 void OptionsFrame::ApplyLocalization() {
+    LocalizeSongStyles();
     auto set_caption = [&](IAIMPUIWinControl* ctl, int prop,
                            const wchar_t* key, const wchar_t* fb) {
         if (ctl) ctl->SetValueAsObject(prop, S(Tr(key, fb).c_str()));
@@ -730,6 +1226,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     };
     if (!add_tab(L"TabWindow", L"Window", &m_tab_window) ||
         !add_tab(L"TabStyles", L"Styles", &m_tab_styles) ||
+        !add_tab(L"TabSongStyles", L"Song Styles", &m_tab_song_styles) ||
         !add_tab(L"TabAbout", L"About", &m_tab_about)) {
         DestroyFrame();
         return nullptr;
@@ -794,6 +1291,57 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             (*out)->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
         }
     };
+
+    static_assert(std::size(kSongCaptions) == std::size(m_song_style_controls));
+    auto add_song_control = [&](IAIMPUIWinControl* parent, SongStyleControl id, const IID& iid,
+                                 int width, bool interactive) {
+        auto*& control = m_song_style_controls[id];
+        auto* name = S((L"song_styles_" + std::to_wstring(id)).c_str());
+        auto* events = interactive ? &m_song_style_events[id] : nullptr;
+        if (events) events->cb = [this, id](IUnknown*) { RunSongStyleAction(id); };
+        m_ui_svc->CreateControl(m_form, parent, name, events, iid, reinterpret_cast<void**>(&control));
+        name->Release();
+        if (!control) return;
+        left_ctl(control, width, 24, 5, 1);
+        if (iid == IID_IAIMPUIComboBox) {
+            control->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
+        } else if (iid == IID_IAIMPUIEdit) {
+            control->SetValueAsInt32(AIMPUI_BASEEDIT_PROPID_MAXLENGTH, 120);
+        }
+    };
+    IAIMPUIWinControl* profile_row = nullptr;
+    if (add_row(m_tab_song_styles, L"saved_song_styles", 28, 8, &profile_row, 442)) {
+        add_song_control(profile_row, SavedLabel, IID_IAIMPUILabel, 98, false);
+        add_song_control(profile_row, SavedStyle, IID_IAIMPUIComboBox, 245, true);
+        profile_row->Release();
+    }
+    if (add_row(m_tab_song_styles, L"style_commands", 28, 4, &profile_row, 442)) {
+        add_song_control(profile_row, EditStyleButton, IID_IAIMPUIButton, 91, true);
+        add_song_control(profile_row, DeleteStyle, IID_IAIMPUIButton, 91, true);
+        add_song_control(profile_row, ImportStyle, IID_IAIMPUIButton, 91, true);
+        add_song_control(profile_row, ExportStyle, IID_IAIMPUIButton, 91, true);
+        profile_row->Release();
+    }
+    if (add_row(m_tab_song_styles, L"default_song_style", 28, 10, &profile_row, 442)) {
+        add_song_control(profile_row, DefaultLabel, IID_IAIMPUILabel, 98, false);
+        add_song_control(profile_row, DefaultStyle, IID_IAIMPUIComboBox, 245, true);
+        profile_row->Release();
+    }
+    if (add_row(m_tab_song_styles, L"song_search", 28, 8, &profile_row, 442)) {
+        add_song_control(profile_row, SearchSongLabel, IID_IAIMPUILabel, 98, false);
+        add_song_control(profile_row, SearchSong, IID_IAIMPUIComboBox, 245, true);
+        add_song_control(profile_row, RefreshSongs, IID_IAIMPUIButton, 74, true);
+        if (auto* combo = m_song_style_controls[SearchSong]) {
+            combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_EDIT);
+            combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_AUTOCOMPLETE, 0);
+        }
+        profile_row->Release();
+    }
+    if (add_row(m_tab_song_styles, L"song_assignment", 28, 4, &profile_row, 442)) {
+        add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 98, false);
+        add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 245, true);
+        profile_row->Release();
+    }
 
     // ---- Font Group ----
     auto* gb_font = add_gb(m_styles_scroll, L"GroupFont", L"Font", &m_gb_font);
@@ -1077,17 +1625,33 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         m_ui_svc->CreateControl(m_form, parent, id, &m_evt_effects, iid, (void**)control);
         id->Release();
     };
+    const auto add_effect_button = [&](IAIMPUIWinControl* row, const wchar_t* name, EffectKind kind,
+                                       bool remove, ChangeEvents& events, IAIMPUIWinControl** control) {
+        auto* id = S(name);
+        events.cb = [this, kind, remove](IUnknown*) {
+            if (remove) DeleteEffect(kind);
+            else ImportEffects(kind);
+        };
+        m_ui_svc->CreateControl(m_form, row, id, &events,
+            IID_IAIMPUIButton, reinterpret_cast<void**>(control));
+        id->Release();
+        if (*control) left_ctl(*control, 46, 24, remove ? 4 : 14, 1, 1);
+    };
     auto* display = add_gb(m_styles_scroll, L"LyricDisplay", L"Lyric Display",
                            &m_lyric_display_group);
     if (display) {
         IAIMPUIWinControl* mode_row = nullptr;
-        if (add_row(display, L"display_mode_row", 26, 3, &mode_row)) {
+        if (add_row(display, L"display_mode_row", 26, 3, &mode_row, 442)) {
             add_label(mode_row, L"display_mode_label", 130, 22, &m_display_mode_label);
             add_effect_control(mode_row, L"display_mode", IID_IAIMPUIComboBox, &m_display_mode);
             if (m_display_mode) {
-                left_ctl(m_display_mode, 200, 24, 8, 1);
+                left_ctl(m_display_mode, 190, 24, 8, 1);
                 m_display_mode->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
             }
+            add_effect_button(mode_row, L"import_display_effect", EffectKind::Display, false,
+                              m_evt_import_display, &m_import_display);
+            add_effect_button(mode_row, L"delete_display_effect", EffectKind::Display, true,
+                              m_evt_delete_display, &m_delete_display);
             mode_row->Release();
         }
 
@@ -1095,13 +1659,17 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         if (m_highlight) top_ctl(m_highlight, 300, 22, 3);
 
         IAIMPUIWinControl* reveal_row = nullptr;
-        if (add_row(display, L"glyph_reveal_row", 26, 3, &reveal_row)) {
+        if (add_row(display, L"glyph_reveal_row", 26, 3, &reveal_row, 442)) {
             add_label(reveal_row, L"glyph_reveal_label", 130, 22, &m_glyph_reveal_label);
             add_effect_control(reveal_row, L"glyph_reveal", IID_IAIMPUIComboBox, &m_glyph_reveal);
             if (m_glyph_reveal) {
-                left_ctl(m_glyph_reveal, 200, 24, 8, 1);
+                left_ctl(m_glyph_reveal, 190, 24, 8, 1);
                 m_glyph_reveal->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
             }
+            add_effect_button(reveal_row, L"import_reveal_effect", EffectKind::Reveal, false,
+                              m_evt_import_reveal, &m_import_reveal);
+            add_effect_button(reveal_row, L"delete_reveal_effect", EffectKind::Reveal, true,
+                              m_evt_delete_reveal, &m_delete_reveal);
             reveal_row->Release();
         }
 
@@ -1127,6 +1695,15 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             }
             row->Release();
         }
+    }
+
+    if (add_row(m_styles_scroll, L"save_style_row", 24, 8, &profile_row, 442)) {
+        constexpr int width = 176;
+        add_song_control(profile_row, StyleName, IID_IAIMPUIEdit, width, false);
+        add_song_control(profile_row, SaveStyle, IID_IAIMPUIButton, width, true);
+        for (const auto id : {StyleName, SaveStyle})
+            if (auto* control = m_song_style_controls[id]) left_ctl(control, width, 22, 5, 1, 1);
+        profile_row->Release();
     }
 
     // ---- About tab: usage instructions followed by project links ----
@@ -1218,12 +1795,17 @@ void OptionsFrame::DestroyFrame() {
     rel((IUnknown**)&m_glyph_reveal);
     rel((IUnknown**)&m_glyph_reveal_label);
     rel((IUnknown**)&m_glow);
+    rel((IUnknown**)&m_import_display);
+    rel((IUnknown**)&m_import_reveal);
+    rel((IUnknown**)&m_delete_display);
+    rel((IUnknown**)&m_delete_reveal);
     for (auto& input : m_glow_colors) input.ReleaseControls();
     for (auto*& control : m_glow_range_labels) rel((IUnknown**)&control);
     for (auto*& control : m_glow_ranges) rel((IUnknown**)&control);
     rel((IUnknown**)&m_display_mode_label);
     rel((IUnknown**)&m_lyric_display_group);
     rel((IUnknown**)&m_styles_scroll);
+    ReleaseSongStyleControls();
     rel((IUnknown**)&m_tab_about); rel((IUnknown**)&m_page_control);
     if (m_form) { static_cast<IUnknown*>(m_form)->Release(); m_form = nullptr; }
     rel((IUnknown**)&m_ui_svc);

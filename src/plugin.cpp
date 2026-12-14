@@ -1,6 +1,9 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <wrl/client.h>
+#include "apiMusicLibrary.h"
+#include "apiPlaylists.h"
 #include "plugin.h"
 #include "options_frame.h"
 
@@ -400,12 +403,91 @@ void AimpLyricPlugin::UpdateMenuChecked() {
             m_window && m_window->IsVisible() ? 1 : 0);
 }
 
+static std::wstring EffectConfigText(const std::wstring& value, bool encode) {
+    std::wstring result;
+    result.reserve(value.size());
+    for (size_t i = 0; i < value.size(); ++i) {
+        const auto ch = value[i];
+        if (encode && ch == L'\\') result += L"\\\\";
+        else if (encode && ch == L'\n') result += L"\\n";
+        else if (!encode && ch == L'\\' && i + 1 < value.size())
+            result += value[++i] == L'n' ? L'\n' : value[i];
+        else result += ch;
+    }
+    return result;
+}
+
+bool AimpLyricPlugin::SaveProfileValues(
+    const std::vector<std::pair<const wchar_t*, std::wstring>>& values) {
+    using Microsoft::WRL::ComPtr;
+    if (!m_config) return false;
+    struct Value {
+        ComPtr<IAIMPString> key, next, previous;
+    };
+    std::vector<Value> pending;
+    for (const auto& [path, text] : values) {
+        auto& value = pending.emplace_back();
+        value.key.Attach(make_str(m_core, path));
+        value.next.Attach(make_str(m_core, text.c_str()));
+        if (!value.key || !value.next) return false;
+        m_config->GetValueAsString(value.key.Get(), value.previous.GetAddressOf());
+    }
+
+    size_t written = 0;
+    for (const auto& value : pending) {
+        if (FAILED(m_config->SetValueAsString(value.key.Get(), value.next.Get()))) break;
+        ++written;
+    }
+    if (written == pending.size() && SUCCEEDED(m_config->FlushCache())) return true;
+
+    while (written > 0) {
+        const auto& value = pending[--written];
+        if (value.previous) m_config->SetValueAsString(value.key.Get(), value.previous.Get());
+        else m_config->Delete(value.key.Get());
+    }
+    m_config->FlushCache();
+    return false;
+}
+
+bool AimpLyricPlugin::ImportEffects(const wchar_t* path, std::optional<EffectKind> kind,
+                                  std::wstring& error) {
+    if (!m_window) {
+        error = L"AIMP configuration is unavailable.";
+        return false;
+    }
+    EffectPack pack;
+    if (!ReadEffectPackFile(path, pack, error)) return false;
+    if (kind == EffectKind::Display) pack.reveals.clear();
+    if (kind == EffectKind::Reveal) pack.displays.clear();
+    if (pack.displays.empty() && pack.reveals.empty()) {
+        error = L"This pack does not contain any effects for this import.";
+        return false;
+    }
+    const auto& existing = m_window->GetEffects();
+    auto registry = existing;
+    if (!registry.Add(pack, &error)) return false;
+    if (registry.Imported().displays.size() == existing.Imported().displays.size() &&
+        registry.Imported().reveals.size() == existing.Imported().reveals.size())
+        return true;
+    if (ReplaceEffects(std::move(registry))) return true;
+    error = L"AIMP could not save the imported effects.";
+    return false;
+}
+
+bool AimpLyricPlugin::ReplaceEffects(EffectRegistry effects) {
+    if (!m_window || !SaveProfileValues({
+            {L"Effects\\Imported", EffectConfigText(effects.Imported().Encode(), true)}}))
+        return false;
+    m_window->SetEffects(std::move(effects));
+    return true;
+}
+
 void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     if (!m_config || !m_window) return;
     auto rd_str = [&](const wchar_t* key, const wchar_t* def) {
-        IAIMPString* k = make_str(m_core, key);
-        IAIMPString* v = nullptr;
-        if (SUCCEEDED(m_config->GetValueAsString(k, &v)) && v)
+        Microsoft::WRL::ComPtr<IAIMPString> k, v;
+        k.Attach(make_str(m_core, key));
+        if (k && SUCCEEDED(m_config->GetValueAsString(k.Get(), v.GetAddressOf())) && v)
             return std::wstring(v->GetData(), v->GetLength());
         return std::wstring(def);
     };
@@ -443,16 +525,18 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     m_suppress_win7_platform_update_prompt =
         rd_int(L"Compatibility\\SuppressWin7PlatformUpdatePrompt", 0) != 0;
 
-    LyricTheme t = m_window->GetTheme();   // copy, so SetTheme() can rebuild fonts
+    LyricTheme t = m_base_theme;
     t.font_name         = rd_str(L"Lyrics\\FontName", L"\u5FAE\u8F6F\u96C5\u9ED1");
     t.font_face_label   = rd_str(L"Lyrics\\FontFaceLabel", L"");
     t.font_weight       = (DWRITE_FONT_WEIGHT)rd_int(L"Lyrics\\FontWeight", (int)DWRITE_FONT_WEIGHT_REGULAR);
     t.font_style = rd_int(L"Lyrics\\FontStyle", 0) == DWRITE_FONT_STYLE_ITALIC
         ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
-    t.display_mode = LyricDisplayModeFromIndex(rd_int(L"Lyrics\\DisplayMode", 0));
+    t.display_mode = rd_str(L"Lyrics\\DisplayEffect", L"");
+    if (t.display_mode.empty()) t.display_mode = LegacyDisplayEffectId(rd_int(L"Lyrics\\DisplayMode", 0));
     t.unplayed_gradient_midpoint = std::clamp(rd_int(L"Lyrics\\UnplayedGradientMidpoint", 50), 1, 99);
     t.played_gradient_midpoint = std::clamp(rd_int(L"Lyrics\\PlayedGradientMidpoint", 50), 1, 99);
-    t.glyph_reveal = GlyphRevealStyleFromIndex(rd_int(L"Lyrics\\GlyphRevealStyle", 0));
+    t.glyph_reveal = rd_str(L"Lyrics\\GlyphEffect", L"");
+    if (t.glyph_reveal.empty()) t.glyph_reveal = LegacyRevealEffectId(rd_int(L"Lyrics\\GlyphRevealStyle", 0));
     t.highlight_enabled = rd_int(L"Lyrics\\HighlightEnabled", 1) != 0;
     t.glow_enabled = rd_int(L"Lyrics\\GlowEnabled", 0) != 0;
     const auto read_glow = [&](const wchar_t* color_key, const wchar_t* radius_key) {
@@ -506,7 +590,18 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     if (background_opacity > 1.0f) background_opacity = 1.0f;
     t.background.a = background_opacity;
 
-    m_window->SetTheme(t);
+    if (restore_position) {
+        const auto imported = rd_str(L"Effects\\Imported", L"");
+        EffectPack pack;
+        EffectRegistry registry;
+        if (!imported.empty() && EffectPack::Parse(EffectConfigText(imported, false), pack) && registry.Add(pack))
+            m_window->SetEffects(std::move(registry));
+        auto styles = rd_str(L"SongStyles\\Data", L"");
+        if (styles.empty()) styles = rd_str(L"AlbumStyles\\Data", L"");
+        if (!styles.empty()) m_song_styles.Decode(styles);
+    }
+    m_base_theme = std::move(t);
+    ApplySongStyle(PlayingSong().id, true);
     m_window->SetPinned(rd_int(L"Lyrics\\Pinned", 1) != 0);
     m_window->SetLocked(rd_int(L"Lyrics\\Locked", 0) != 0);
     m_window->SetShowTranslation(rd_int(L"Lyrics\\ShowTranslation", 0) != 0);
@@ -528,7 +623,7 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
 
 void AimpLyricPlugin::SaveAimpConfig() {
     if (!m_config || !m_window) return;
-    auto& t = m_window->GetTheme();
+    const auto& t = m_base_theme;
     auto wr_str = [&](const wchar_t* key, const std::wstring& val) {
         IAIMPString* k = make_str(m_core, key);
         IAIMPString* v = make_str(m_core, val.c_str());
@@ -555,10 +650,10 @@ void AimpLyricPlugin::SaveAimpConfig() {
     wr_str(L"Lyrics\\FontFaceLabel", t.font_face_label);
     wr_int(L"Lyrics\\FontWeight",     (int)t.font_weight);
     wr_int(L"Lyrics\\FontStyle", static_cast<int>(t.font_style));
-    wr_int(L"Lyrics\\DisplayMode", static_cast<int>(t.display_mode));
+    wr_str(L"Lyrics\\DisplayEffect", t.display_mode);
     wr_int(L"Lyrics\\UnplayedGradientMidpoint", t.unplayed_gradient_midpoint);
     wr_int(L"Lyrics\\PlayedGradientMidpoint", t.played_gradient_midpoint);
-    wr_int(L"Lyrics\\GlyphRevealStyle", static_cast<int>(t.glyph_reveal));
+    wr_str(L"Lyrics\\GlyphEffect", t.glyph_reveal);
     wr_int(L"Lyrics\\HighlightEnabled", t.highlight_enabled);
     wr_int(L"Lyrics\\GlowEnabled", t.glow_enabled);
     const auto write_glow = [&](const wchar_t* color_key, const wchar_t* radius_key,
@@ -617,6 +712,160 @@ static std::wstring read_aimp_str(IAIMPPropertyList* pl, int prop_id) {
     }
     return L"";
 }
+
+static SongEntry SongFromFile(IAIMPFileInfo* file, IAIMPPlaylistItem* item = nullptr) {
+    auto uri = item ? read_aimp_str(item, AIMP_PLAYLISTITEM_PROPID_FILENAME) : std::wstring{};
+    if (uri.empty() && file) uri = read_aimp_str(file, AIMP_FILEINFO_PROPID_FILENAME);
+    return MakeSongEntry(std::move(uri),
+        file ? read_aimp_str(file, AIMP_FILEINFO_PROPID_TITLE) : std::wstring{},
+        file ? read_aimp_str(file, AIMP_FILEINFO_PROPID_ARTIST) : std::wstring{});
+}
+
+SongEntry AimpLyricPlugin::PlayingSong(IAIMPFileInfo* info) const {
+    using Microsoft::WRL::ComPtr;
+    if (!m_player) return {};
+    ComPtr<IAIMPPlaylistItem> item;
+    m_player->GetPlaylistItem(item.GetAddressOf());
+    ComPtr<IAIMPFileInfo> file;
+    if (!info) {
+        m_player->GetInfo(file.GetAddressOf());
+        info = file.Get();
+    }
+    return SongFromFile(info, item.Get());
+}
+
+void AimpLyricPlugin::ApplySongStyle(const std::wstring& song, bool force) {
+    if (!m_window || (!force && song == m_active_song)) return;
+    m_active_song = song;
+    const auto* theme = m_song_styles.Resolve(song);
+    m_window->SetTheme(theme ? *theme : m_base_theme);
+}
+
+std::wstring AimpLyricPlugin::ActiveStyleName() const {
+    const auto* active = m_song_styles.Resolve(m_active_song);
+    for (const auto& [name, theme] : m_song_styles.themes)
+        if (active == &theme) return name;
+    return {};
+}
+
+void AimpLyricPlugin::SetBaseTheme(const LyricTheme& theme) {
+    m_base_theme = theme;
+    ApplySongStyle(PlayingSong().id, true);
+}
+
+bool AimpLyricPlugin::ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects) {
+    std::vector<std::pair<const wchar_t*, std::wstring>> values{{L"SongStyles\\Data", styles.Encode()}};
+    if (effects) values.emplace_back(L"Effects\\Imported", EffectConfigText(effects->Imported().Encode(), true));
+    if (!SaveProfileValues(values)) return false;
+    m_song_styles = std::move(styles);
+    if (effects && m_window) m_window->SetEffects(*effects);
+    ApplySongStyle(PlayingSong().id, true);
+    return true;
+}
+
+std::vector<SongEntry> AimpLyricPlugin::ListSongs() const {
+    using Microsoft::WRL::ComPtr;
+    std::map<std::wstring, SongEntry> songs;
+    const auto add = [&](SongEntry song) {
+        if (!song.id.empty()) songs.try_emplace(song.id, std::move(song));
+    };
+    const auto result = [&] {
+        for (const auto& assignment : m_song_styles.assignments)
+            if (!songs.count(assignment.first)) add(MakeSongEntry(assignment.first));
+        std::vector<SongEntry> sorted;
+        sorted.reserve(songs.size());
+        for (auto& entry : songs) sorted.push_back(std::move(entry.second));
+        std::stable_sort(sorted.begin(), sorted.end(), [](const SongEntry& a, const SongEntry& b) {
+            return CompareStringOrdinal(a.label.c_str(), -1, b.label.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+        });
+        for (size_t start = 0; start < sorted.size();) {
+            size_t end = start + 1;
+            while (end < sorted.size() && CompareStringOrdinal(sorted[start].label.c_str(), -1,
+                    sorted[end].label.c_str(), -1, TRUE) == CSTR_EQUAL)
+                ++end;
+            if (end - start > 1)
+                for (size_t i = start; i < end; ++i) sorted[i].label += L" (" + sorted[i].id + L")";
+            start = end;
+        }
+        return sorted;
+    };
+    add(PlayingSong());
+
+    ComPtr<IAIMPServicePlaylistManager> playlists;
+    m_core->QueryInterface(IID_IAIMPServicePlaylistManager,
+        reinterpret_cast<void**>(playlists.GetAddressOf()));
+    if (playlists) {
+        for (int i = 0, count = playlists->GetLoadedPlaylistCount(); i < count; ++i) {
+            ComPtr<IAIMPPlaylist> playlist;
+            if (FAILED(playlists->GetLoadedPlaylist(i, playlist.GetAddressOf())) || !playlist) continue;
+            for (int j = 0, items = playlist->GetItemCount(); j < items; ++j) {
+                ComPtr<IAIMPPlaylistItem> item;
+                ComPtr<IAIMPFileInfo> file;
+                if (FAILED(playlist->GetItem(j, IID_IAIMPPlaylistItem,
+                        reinterpret_cast<void**>(item.GetAddressOf()))) || !item)
+                    continue;
+                item->GetValueAsObject(AIMP_PLAYLISTITEM_PROPID_FILEINFO, IID_IAIMPFileInfo,
+                    reinterpret_cast<void**>(file.GetAddressOf()));
+                add(SongFromFile(file.Get(), item.Get()));
+            }
+        }
+    }
+
+    ComPtr<IAIMPServiceMusicLibrary> library;
+    ComPtr<IAIMPObjectList> fields;
+    m_core->QueryInterface(IID_IAIMPServiceMusicLibrary, reinterpret_cast<void**>(library.GetAddressOf()));
+    if (!library || FAILED(m_core->CreateObject(IID_IAIMPObjectList,
+            reinterpret_cast<void**>(fields.GetAddressOf()))) || !fields)
+        return result();
+    for (const auto* field : {AIMPML_RESERVED_FIELD_FILENAME,
+                              AIMPML_LOCALDATASTORAGE_FIELD_TITLE, AIMPML_LOCALDATASTORAGE_FIELD_ARTIST}) {
+        ComPtr<IAIMPString> name;
+        name.Attach(make_str(m_core, field));
+        if (!name || FAILED(fields->Add(name.Get()))) return result();
+    }
+    const auto add_rows = [&](IUnknown* data) {
+        ComPtr<IAIMPMLDataProviderSelection> rows;
+        if (!data || FAILED(data->QueryInterface(IID_IAIMPMLDataProviderSelection,
+                reinterpret_cast<void**>(rows.GetAddressOf()))) || !rows)
+            return false;
+        bool has_rows = false;
+        while (rows->NextRow()) {
+            const auto field = [&](int index) {
+                int length = 0;
+                const auto* value = rows->GetValueAsString(index, &length);
+                return value && length > 0 ? std::wstring(value, length) : std::wstring{};
+            };
+            add(MakeSongEntry(field(0), field(1), field(2)));
+            has_rows = true;
+        }
+        return has_rows;
+    };
+    for (int i = 0, count = library->GetStorageCount(); i < count; ++i) {
+        ComPtr<IAIMPMLDataProvider2> paged;
+        if (SUCCEEDED(library->GetStorage(i, IID_IAIMPMLDataProvider2,
+                reinterpret_cast<void**>(paged.GetAddressOf()))) && paged) {
+            ComPtr<IUnknown> page;
+            bool loaded = false;
+            do {
+                ComPtr<IUnknown> data;
+                if (FAILED(paged->GetData(fields.Get(), nullptr, nullptr,
+                        page.GetAddressOf(), data.GetAddressOf()))) break;
+                loaded = true;
+                if (!add_rows(data.Get())) break;
+            } while (page);
+            if (loaded) continue;
+        }
+
+        ComPtr<IAIMPMLDataProvider> provider;
+        ComPtr<IUnknown> data;
+        if (SUCCEEDED(library->GetStorage(i, IID_IAIMPMLDataProvider,
+                reinterpret_cast<void**>(provider.GetAddressOf()))) && provider &&
+            SUCCEEDED(provider->GetData(fields.Get(), nullptr, data.GetAddressOf())))
+            add_rows(data.Get());
+    }
+    return result();
+}
+
 
 // Splits unsynced text into lines, spaced 3 seconds apart.
 static LyricData split_plain_text(const std::wstring& content) {
@@ -757,11 +1006,13 @@ void AimpLyricPlugin::FetchLyrics() {
 
     IAIMPFileInfo* fi = nullptr;
     if (FAILED(m_player->GetInfo(&fi)) || !fi) {
+        ApplySongStyle({});
         // Cannot get the current track - clear stale lyrics immediately.
         if (m_window) m_window->SetLyrics(LyricData{});
         return;
     }
 
+    ApplySongStyle(PlayingSong(fi).id);
     // Clear the previous track while looking up lyrics for the new one.
     if (m_window) m_window->SetLyrics(LyricData{});
 

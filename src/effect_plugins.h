@@ -1,0 +1,84 @@
+#pragma once
+
+#include <iosfwd>
+#include <string>
+#include <vector>
+
+inline constexpr wchar_t kDefaultDisplayEffect[] = L"crossfade";
+inline constexpr wchar_t kDefaultRevealEffect[] = L"left-to-right";
+std::wstring LegacyDisplayEffectId(int value);
+std::wstring LegacyRevealEffectId(int value);
+
+struct EffectInfo {
+    std::wstring id;
+    std::wstring name;
+    std::wstring translation_key;
+};
+
+class AnimationScript {
+public:
+    bool Read(std::wistream& input);
+    void Write(std::wostream& output) const;
+    float Evaluate(float progress, float fallback) const;
+    bool Empty() const { return m_code.empty(); }
+
+private:
+    enum class Op { Constant, Progress, Add, Subtract, Multiply, Min, Max, Greater, Sin };
+    struct Instruction {
+        Op op;
+        float value = 0;
+    };
+    std::wstring m_source;
+    std::vector<Instruction> m_code;
+};
+
+struct DisplayEffect {
+    EffectInfo info;
+    AnimationScript script;
+    int duration_ms = 180;
+    bool relay = false;
+    bool smooth = true;
+    float out_x = 0, out_y = 0, out_scale = 1;
+    float in_x = 0, in_y = 0, in_scale = 1;
+    float out_bloom = 0, in_bloom = 0;
+    float slot = 0.46f, preview_scale = 0.86f, preview_opacity = 0.65f;
+};
+
+enum class EffectKind { Display, Reveal };
+
+enum class RevealMask { Clip, Linear, Radial, Fade, Step };
+
+struct RevealEffect {
+    EffectInfo info;
+    AnimationScript script;
+    AnimationScript preview_script;
+    float preview_distance = 0;
+    RevealMask mask = RevealMask::Clip;
+    float dx = 1, dy = 0, feather = 0.10f, accent = 0;
+    float radius = 0.975f, solid = 0.74f;
+};
+
+struct EffectPack {
+    std::vector<DisplayEffect> displays;
+    std::vector<RevealEffect> reveals;
+    static bool Parse(const std::wstring& text, EffectPack& result, std::wstring* error = nullptr);
+    std::wstring Encode() const;
+};
+
+class EffectRegistry {
+public:
+    EffectRegistry();
+    const EffectPack& Builtin() const { return m_builtin; }
+    const EffectPack& Imported() const { return m_imported; }
+    DisplayEffect Display(const std::wstring& id) const;
+    RevealEffect Reveal(const std::wstring& id) const;
+    bool Add(const EffectPack& pack, std::wstring* error = nullptr);
+    size_t Remove(const EffectPack& pack);
+    EffectPack Dependencies(const std::wstring& display, const std::wstring& reveal) const;
+
+private:
+    EffectPack m_builtin;
+    EffectPack m_imported;
+};
+
+bool ReadEffectPackFile(const wchar_t* path, EffectPack& pack, std::wstring& error);

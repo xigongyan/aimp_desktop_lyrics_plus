@@ -73,7 +73,7 @@ public:
                           ID2D1LinearGradientBrush* fill_gradient,
                           ID2D1LinearGradientBrush* highlight_gradient,
                           const GlyphGlow& base_glow, const GlyphGlow& played_glow,
-                          D2D1_COLOR_F played_outline, GlyphRevealStyle reveal_style)
+                          D2D1_COLOR_F played_outline, const RevealEffect& reveal_style)
         : m_factory(factory), m_target(target), m_outline(outline),
           m_fill(fill), m_stroke_width(stroke_width), m_stroke_style(stroke_style),
           m_highlight(highlight), m_played(played), m_fill_gradient(fill_gradient),
@@ -258,7 +258,7 @@ private:
             if (m_ink_masks[i]) continue;
             const float inside = static_cast<float>(i);
             const D2D1_GRADIENT_STOP stops[] = {
-                {0.0f, {1, 1, 1, inside}}, {0.74f, {1, 1, 1, inside}}, {1.0f, {1, 1, 1, 1.0f - inside}}
+                {0.0f, {1, 1, 1, inside}}, {m_reveal_style.solid, {1, 1, 1, inside}}, {1.0f, {1, 1, 1, 1.0f - inside}}
             };
             Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> gradient;
             if (FAILED(m_target->CreateGradientStopCollection(stops, 3, &gradient)) ||
@@ -272,7 +272,7 @@ private:
     bool DrawAnimatedGlyph(ID2D1Geometry* geometry, const D2D1_RECT_F& bounds,
                            const D2D1_RECT_F& ink, float progress) {
         if (!m_reveal_layer && FAILED(m_target->CreateLayer(&m_reveal_layer))) return false;
-        if (m_reveal_style == GlyphRevealStyle::Fade) {
+        if (m_reveal_style.mask == RevealMask::Fade) {
             DrawMasked(geometry, false, bounds, nullptr, 1.0f - progress);
             DrawMasked(geometry, true, bounds, nullptr, progress);
             return true;
@@ -280,11 +280,11 @@ private:
 
         const float width = (std::max)(1.0f, ink.right - ink.left);
         const float height = (std::max)(1.0f, ink.bottom - ink.top);
-        if (m_reveal_style == GlyphRevealStyle::InkSpread) {
+        if (m_reveal_style.mask == RevealMask::Radial) {
             if (!PrepareInkMasks()) return false;
             const auto center = D2D1::Point2F(ink.left + width * 0.5f, ink.top + height * 0.5f);
             // Reach the corners of the glyph and its halo at the end of the reveal.
-            const float radius = 0.975f * progress;
+            const float radius = m_reveal_style.radius * progress;
             const float radius_x = (width + (bounds.right - bounds.left - width) * progress) * radius;
             const float radius_y = (height + (bounds.bottom - bounds.top - height) * progress) * radius;
             for (int i = 0; i < 2; ++i) {
@@ -298,20 +298,11 @@ private:
         }
 
         if (!PrepareLinearMask()) return false;
-        auto origin = D2D1::Point2F(ink.left, ink.top);
-        float dx = width;
-        float dy = 0.0f;
-        float feather = 0.10f;
-        if (m_reveal_style == GlyphRevealStyle::Diagonal) {
-            origin.y = ink.bottom;
-            dy = -height;
-        } else if (m_reveal_style == GlyphRevealStyle::BottomUp) {
-            origin.y = ink.bottom;
-            dx = 0.0f;
-            dy = -height;
-        } else if (m_reveal_style == GlyphRevealStyle::LightSweep) {
-            feather = 0.06f;
-        }
+        const float dx = width * m_reveal_style.dx;
+        const float dy = height * m_reveal_style.dy;
+        const auto origin = D2D1::Point2F(
+            dx < 0.0f ? ink.right : ink.left, dy < 0.0f ? ink.bottom : ink.top);
+        const float feather = m_reveal_style.feather;
         const auto point = [&](float phase) {
             return D2D1::Point2F(origin.x + dx * phase, origin.y + dy * phase);
         };
@@ -326,13 +317,13 @@ private:
         m_linear_mask->SetEndPoint(end);
         DrawMasked(geometry, true, bounds, m_linear_mask.Get());
 
-        if (m_reveal_style == GlyphRevealStyle::LightSweep) {
+        if (m_reveal_style.accent > 0.0f) {
             if (!m_sweep_brush)
                 m_target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &m_sweep_brush);
             if (m_sweep_brush) {
                 const float x = point(edge).x;
                 const float half_width = std::clamp(width * 0.09f, 1.0f, 3.0f);
-                m_sweep_brush->SetOpacity(m_highlight->GetOpacity() * 0.58f * 4.0f *
+                m_sweep_brush->SetOpacity(m_highlight->GetOpacity() * m_reveal_style.accent * 4.0f *
                                            progress * (1.0f - progress));
                 m_target->PushAxisAlignedClip(D2D1::RectF(x - half_width, bounds.top,
                     x + half_width, bounds.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -366,21 +357,40 @@ private:
         const float padding = m_stroke_width + (std::max)(m_base_glow.radius, m_played_glow.radius) + 1.0f;
         const float left = bounds.left - padding;
         const float right = bounds.right + padding;
-        if (cell && m_reveal_style != GlyphRevealStyle::LeftToRight) {
+        if (cell && m_reveal_style.mask != RevealMask::Clip) {
             float played_width = 0.0f;
+            float previous_edge = cell->left - (std::numeric_limits<float>::max)();
             for (const auto& span : m_played) {
                 if (span.left >= cell->right) break;
+                if (span.right <= cell->left) previous_edge = span.right;
                 played_width += (std::max)(0.0f, (std::min)(span.right, cell->right) -
                                                 (std::max)(span.left, cell->left));
             }
             const float width = cell->right - cell->left;
-            if (played_width <= 0.0f || played_width >= width - 0.01f) {
+            if (played_width <= 0.0f && width > 0.0f && !m_reveal_style.preview_script.Empty()) {
+                const float distance = (cell->left - previous_edge) / width;
+                if (distance > 0.0f && distance < m_reveal_style.preview_distance) {
+                    const float proximity = 1.0f - distance / m_reveal_style.preview_distance;
+                    const float preview = m_reveal_style.preview_script.Evaluate(proximity, 0.0f);
+                    if (preview > 0.0f &&
+                        DrawAnimatedGlyph(geometry, D2D1::RectF(left, bounds.top - padding,
+                            right, bounds.bottom + padding), bounds, preview)) return;
+                }
+            }
+            if (m_reveal_style.mask == RevealMask::Step ||
+                played_width <= 0.0f || played_width >= width - 0.01f) {
                 draw(played_width > 0.0f);
                 return;
             }
             const auto layer_bounds = D2D1::RectF(left, bounds.top - padding,
                                                    right, bounds.bottom + padding);
-            if (DrawAnimatedGlyph(geometry, layer_bounds, bounds, played_width / width)) return;
+            const float fraction = played_width / width;
+            const float scripted = m_reveal_style.script.Evaluate(fraction, fraction);
+            if (scripted <= 0.0f || scripted >= 1.0f) {
+                draw(scripted >= 1.0f);
+                return;
+            }
+            if (DrawAnimatedGlyph(geometry, layer_bounds, bounds, scripted)) return;
         }
         const auto draw_slice = [&](float from, float to, bool played) {
             if (to <= from) return;
@@ -433,7 +443,7 @@ private:
     GlyphGlow m_played_glow;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_glow_brush;
     D2D1_COLOR_F m_played_outline;
-    GlyphRevealStyle m_reveal_style;
+    const RevealEffect& m_reveal_style;
     D2D1_COLOR_F m_unplayed_outline;
     Microsoft::WRL::ComPtr<ID2D1Layer> m_reveal_layer;
     Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_linear_mask;
@@ -536,7 +546,7 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
                            const std::vector<LyricWord>* words, int64_t elapsed_ms,
                            float line_duration, D2D1_COLOR_F played_outline,
                            const GlyphGlow& base_glow, const GlyphGlow& played_glow,
-                           GlyphRevealStyle reveal_style) {
+                           const RevealEffect& reveal_style) {
     if (!dwrite || !d2d || !target || !format || text.empty()) return S_OK;
     const FLOAT width = (std::max)(0.0f, rect.right - rect.left);
     const FLOAT height = (std::max)(0.0f, rect.bottom - rect.top);
@@ -825,16 +835,7 @@ void LyricsWindow::StopAnimTimer() {
 }
 
 int LyricsWindow::LineFadeDurationMs() const {
-    switch (m_theme.display_mode) {
-    case LyricDisplayMode::Instant: return 0;
-    case LyricDisplayMode::Crossfade: return 180;
-    case LyricDisplayMode::GentleRise: return 230;
-    case LyricDisplayMode::LineRelay: return 280;
-    case LyricDisplayMode::SoftZoom: return 220;
-    case LyricDisplayMode::Dreamy: return 360;
-    case LyricDisplayMode::Count: return 0;
-    }
-    return 0;
+    return m_display_effect.duration_ms;
 }
 
 void LyricsWindow::StartLineFade(int from_line, ULONGLONG now) {
@@ -935,6 +936,15 @@ bool LyricsWindow::HasPlaybackAnimation() const {
     return m_lyrics.timed_lines > 0;
 }
 
+void LyricsWindow::SetEffects(EffectRegistry effects) {
+    RenderLock lock(m_render_cs);
+    m_effects = std::move(effects);
+    m_display_effect = m_effects.Display(m_theme.display_mode);
+    m_reveal_effect = m_effects.Reveal(m_theme.glyph_reveal);
+    FinishLineFade();
+    if (m_visible) Render();
+}
+
 void LyricsWindow::SetTheme(const LyricTheme& theme) {
     RenderLock lock(m_render_cs);
     bool need_fonts = (theme.font_name  != m_theme.font_name ||
@@ -944,6 +954,8 @@ void LyricsWindow::SetTheme(const LyricTheme& theme) {
                        theme.font_size_normal  != m_theme.font_size_normal);
     const bool mode_changed = theme.display_mode != m_theme.display_mode;
     m_theme = theme;
+    m_display_effect = m_effects.Display(theme.display_mode);
+    m_reveal_effect = m_effects.Reveal(theme.glyph_reveal);
     if (mode_changed || LineFadeDurationMs() == 0)
         FinishLineFade();
     if (!HasPlaybackAnimation() && !m_line_fade_active)
@@ -1441,7 +1453,7 @@ void LyricsWindow::Render() {
                            highlight, m_grad_cur, highlight_gradient, words,
                            elapsed_ms, line_duration, m_theme.outline_next,
                            render_glow(m_theme.base_glow), render_glow(m_theme.played_glow),
-                           m_theme.glyph_reveal);
+                           m_reveal_effect);
     };
 
     auto draw_placeholder = [&](float opacity) {
@@ -1460,8 +1472,8 @@ void LyricsWindow::Render() {
         bool preview = false;
         float x = 0.0f;
     };
-    const auto mode = m_theme.display_mode;
-    const bool relay = mode == LyricDisplayMode::LineRelay;
+    const auto& mode = m_display_effect;
+    const bool relay = mode.relay;
     const auto center = D2D1::Point2F(w * 0.5f, h * 0.5f);
     auto draw_lyric_block = [&](int active_line, const Placement& placement) {
         if (placement.opacity <= 0.0f) return;
@@ -1569,18 +1581,19 @@ void LyricsWindow::Render() {
         const float time = transitioning
             ? std::clamp(static_cast<float>(m_line_fade_elapsed_ms) / LineFadeDurationMs(), 0.0f, 1.0f)
             : 1.0f;
-        const float progress = time * time * (3.0f - 2.0f * time);
+        const float eased = mode.smooth ? time * time * (3.0f - 2.0f * time) : time;
+        const float progress = transitioning ? mode.script.Evaluate(time, eased) : 1.0f;
         const float remaining = 1.0f - progress;
 
         if (relay) {
-            const float slot = h * 0.46f;
+            const float slot = h * mode.slot;
             const float main_y = -slot * 0.5f;
             const float max_block_height = (m_theme.font_size_current +
                 (m_show_translation ? m_theme.font_size_normal : 0.0f)) *
                 m_dpi_scale * m_theme.line_spacing;
             const float scale = (std::min)(1.0f, slot / max_block_height);
-            constexpr float preview_scale = 0.86f;
-            constexpr float preview_opacity = 0.65f;
+            const float preview_scale = mode.preview_scale;
+            const float preview_opacity = mode.preview_opacity;
             if (transitioning)
                 draw_lyric_block(m_line_fade_from, {remaining, main_y - slot * progress, scale});
             draw_lyric_block(m_current_line, {preview_opacity + (1.0f - preview_opacity) * progress,
@@ -1592,31 +1605,15 @@ void LyricsWindow::Render() {
         } else {
             Placement outgoing{remaining};
             Placement incoming{progress};
-            switch (mode) {
-            case LyricDisplayMode::GentleRise:
-                outgoing.y = -Scaled(12) * progress;
-                incoming.y = Scaled(16) * remaining;
-                break;
-            case LyricDisplayMode::SoftZoom:
-                outgoing.scale = 1.0f - 0.02f * progress;
-                incoming.scale = 1.0f - 0.02f * remaining;
-                break;
-            case LyricDisplayMode::Dreamy: {
-                const float bloom = Scaled(12) * 4.0f * progress * remaining;
-                outgoing.y = -Scaled(22) * progress;
-                outgoing.x = -Scaled(7) * progress;
-                outgoing.scale = 1.0f + 0.04f * progress;
-                outgoing.bloom = bloom;
-                incoming.y = Scaled(12) * remaining;
-                incoming.x = Scaled(7) * remaining;
-                incoming.scale = 1.0f - 0.05f * remaining;
-                incoming.bloom = bloom * 0.85f;
-                break;
-            }
-            default:
-                // Crossfade uses fixed positions.
-                break;
-            }
+            const float bloom = 4.0f * progress * remaining;
+            outgoing.x = mode.out_x * m_dpi_scale * progress;
+            outgoing.y = mode.out_y * m_dpi_scale * progress;
+            outgoing.scale = 1.0f + (mode.out_scale - 1.0f) * progress;
+            outgoing.bloom = mode.out_bloom * m_dpi_scale * bloom;
+            incoming.x = mode.in_x * m_dpi_scale * remaining;
+            incoming.y = mode.in_y * m_dpi_scale * remaining;
+            incoming.scale = 1.0f + (mode.in_scale - 1.0f) * remaining;
+            incoming.bloom = mode.in_bloom * m_dpi_scale * bloom;
             draw_lyric_block(m_line_fade_from, outgoing);
             draw_lyric_block(m_current_line, incoming);
         }
@@ -1784,10 +1781,10 @@ bool LyricsWindow::SaveSettings(const std::wstring& path) const {
     wline(out, "font_face_label", to_utf8(m_theme.font_face_label));
     wline(out, "font_weight",       std::to_string((int)m_theme.font_weight));
     wline(out, "font_style", std::to_string(static_cast<int>(m_theme.font_style)));
-    wline(out, "display_mode", std::to_string(static_cast<int>(m_theme.display_mode)));
+    wline(out, "display_effect", to_utf8(m_theme.display_mode));
     wline(out, "unplayed_gradient_midpoint", std::to_string(m_theme.unplayed_gradient_midpoint));
     wline(out, "played_gradient_midpoint", std::to_string(m_theme.played_gradient_midpoint));
-    wline(out, "glyph_reveal", std::to_string(static_cast<int>(m_theme.glyph_reveal)));
+    wline(out, "glyph_effect", to_utf8(m_theme.glyph_reveal));
     wline(out, "highlight_enabled", std::to_string(m_theme.highlight_enabled));
     wline(out, "glow_enabled", std::to_string(m_theme.glow_enabled));
     wline(out, "font_size_current", std::to_string((int)(m_theme.font_size_current * 10)));
@@ -1850,10 +1847,14 @@ bool LyricsWindow::LoadSettings(const std::wstring& path) {
     m_theme.font_weight       = (DWRITE_FONT_WEIGHT)read_int(raw, "font_weight", (int)DWRITE_FONT_WEIGHT_REGULAR);
     m_theme.font_style = read_int(raw, "font_style", 0) == DWRITE_FONT_STYLE_ITALIC
         ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
-    m_theme.display_mode = LyricDisplayModeFromIndex(read_int(raw, "display_mode", 0));
+    m_theme.display_mode = to_wstr(read_str(raw, "display_effect"));
+    if (m_theme.display_mode.empty()) m_theme.display_mode = LegacyDisplayEffectId(read_int(raw, "display_mode", 0));
     m_theme.unplayed_gradient_midpoint = std::clamp(read_int(raw, "unplayed_gradient_midpoint", 50), 1, 99);
     m_theme.played_gradient_midpoint = std::clamp(read_int(raw, "played_gradient_midpoint", 50), 1, 99);
-    m_theme.glyph_reveal = GlyphRevealStyleFromIndex(read_int(raw, "glyph_reveal", 0));
+    m_theme.glyph_reveal = to_wstr(read_str(raw, "glyph_effect"));
+    if (m_theme.glyph_reveal.empty()) m_theme.glyph_reveal = LegacyRevealEffectId(read_int(raw, "glyph_reveal", 0));
+    m_display_effect = m_effects.Display(m_theme.display_mode);
+    m_reveal_effect = m_effects.Reveal(m_theme.glyph_reveal);
     m_theme.highlight_enabled = read_int(raw, "highlight_enabled", 1) != 0;
     m_theme.glow_enabled = read_int(raw, "glow_enabled", 0) != 0;
     const auto read_glow = [&](const char* color_key, const char* radius_key) {

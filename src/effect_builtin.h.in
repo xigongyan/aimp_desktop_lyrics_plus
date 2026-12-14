@@ -1,0 +1,3 @@
+#pragma once
+
+inline constexpr auto kBuiltinEffectPack = LR"EFFECTS(@AIMP_BUILTIN_EFFECTS@)EFFECTS";

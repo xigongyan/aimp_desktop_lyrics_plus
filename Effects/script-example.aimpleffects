@@ -1,0 +1,3 @@
+AIMP-LYRIC-EFFECTS-1
+display script.ease-in "Scripted Ease In" - 420 single linear -8 -8 1 8 8 0.97 2 2 0.46 0.86 0.65 script1 "t t *"
+reveal script.glyph-pop "Scripted Glyph Pop" - fade 1 0 0.10 0 0.975 0.74 script1 "t 0.12 >"

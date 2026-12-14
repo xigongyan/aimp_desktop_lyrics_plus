@@ -1,0 +1,14 @@
+AIMP-LYRIC-EFFECTS-1
+display gentle-rise "Gentle Rise" ModeGentleRise 230 single smooth 0 -12 1 0 16 1 0 0 0.46 0.86 0.65
+display crossfade "Crossfade" ModeCrossfade 180 single smooth 0 0 1 0 0 1 0 0 0.46 0.86 0.65
+display line-relay "Two-Line Relay" ModeLineRelay 280 relay smooth 0 0 1 0 0 1 0 0 0.46 0.86 0.65
+display soft-zoom "Soft Zoom" ModeSoftZoom 220 single smooth 0 0 0.98 0 0 0.98 0 0 0.46 0.86 0.65
+display instant "Instant Switch" ModeInstant 0 single linear 0 0 1 0 0 1 0 0 0.46 0.86 0.65
+display dreamy "Dreamy Glow" ModeDreamy 360 single smooth -7 -22 1.04 7 12 0.95 12 10.2 0.46 0.86 0.65
+reveal left-to-right "Left-to-Right" RevealLeftToRight clip 1 0 0.10 0 0.975 0.74
+reveal soft-edge "Soft Edge" RevealSoftEdge linear 1 0 0.10 0 0.975 0.74
+reveal diagonal "Diagonal" RevealDiagonal linear 1 -1 0.10 0 0.975 0.74
+reveal bottom-up "Bottom-Up" RevealBottomUp linear 0 -1 0.10 0 0.975 0.74
+reveal ink-spread "Ink Spread" RevealInkSpread radial 1 0 0.10 0 0.975 0.74
+reveal light-sweep "Light Sweep" RevealLightSweep linear 1 0 0.06 0.58 0.975 0.74
+reveal whole-glyph-fade "Whole-Glyph Fade" RevealFade fade 1 0 0.10 0 0.975 0.74

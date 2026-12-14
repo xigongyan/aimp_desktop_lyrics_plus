@@ -1,0 +1,4 @@
+AIMP-LYRIC-EFFECTS-1
+# Custom IDs stay stable when you rename the effects.
+display example.slow-crossfade "Slow Crossfade" - 420 single linear 0 0 1 0 0 1 0 0 0.46 0.86 0.65
+reveal example.downward "Downward Reveal" - linear 0 1 0.18 0 0.975 0.74

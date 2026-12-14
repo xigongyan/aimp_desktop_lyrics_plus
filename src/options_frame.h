@@ -10,7 +10,7 @@
 #include "apiObjects.h"
 #include "apiOptions.h"
 
-#include "lyrics_window.h"
+#include "song_styles.h"
 #include <functional>
 
 class AimpLyricPlugin;
@@ -67,8 +67,22 @@ private:
     std::wstring Tr(const wchar_t* key, const wchar_t* fallback);
     // (Re)initializes all controls from the current (config-loaded) theme.
     void InitControls();
+    void InitStyleControls(const LyricTheme& theme);
+    LyricTheme ReadStyle();
+    void RefreshSongStyles();
+    void SearchSongs(bool reload);
+    int SelectedSong() const;
+    void SyncSongAssignment();
+    void ReleaseSongStyleControls();
+    void RunSongStyleAction(int action);
+    bool SaveNamedStyle(std::wstring name, const LyricTheme& theme, const EffectRegistry* effects = nullptr);
+    void EditStyle(const std::wstring& name, const LyricTheme& theme);
+    void LocalizeSongStyles();
     void InitEffects(const LyricTheme& theme);
     void LocalizeEffects();
+    void RefreshEffectChoices(const LyricTheme& theme);
+    void ImportEffects(EffectKind kind);
+    void DeleteEffect(EffectKind kind);
     void UpdateEffectsEnabled();
     void ApplyEffects(LyricTheme& theme);
     void OnSchemeChanged();
@@ -110,6 +124,17 @@ private:
     IAIMPUIPageControl* m_page_control = nullptr;
     IAIMPUITabSheet*    m_tab_window = nullptr;
     IAIMPUITabSheet*    m_tab_styles = nullptr;
+    IAIMPUITabSheet*    m_tab_song_styles = nullptr;
+    IAIMPUIWinControl* m_song_style_controls[15] = {};
+    ChangeEvents m_song_style_events[15];
+    std::vector<SongEntry> m_songs;
+    std::vector<std::wstring> m_song_search_labels;
+    std::vector<int> m_song_results;
+    bool m_song_catalogue_loaded = false;
+    std::vector<std::wstring> m_style_names;
+    bool m_refreshing_song_styles = false;
+    LyricTheme m_editor_source;
+    std::wstring m_editing_style;
     IAIMPUIWinControl* m_styles_scroll = nullptr;
     IAIMPUIWinControl* m_lyric_display_group = nullptr;
     IAIMPUIWinControl* m_display_mode_label = nullptr;
@@ -118,6 +143,16 @@ private:
     IAIMPUIWinControl* m_glyph_reveal = nullptr;
     IAIMPUIWinControl* m_glyph_reveal_label = nullptr;
     IAIMPUIWinControl* m_glow = nullptr;
+    IAIMPUIWinControl* m_import_display = nullptr;
+    IAIMPUIWinControl* m_import_reveal = nullptr;
+    ChangeEvents m_evt_import_display;
+    ChangeEvents m_evt_import_reveal;
+    IAIMPUIWinControl* m_delete_display = nullptr;
+    IAIMPUIWinControl* m_delete_reveal = nullptr;
+    ChangeEvents m_evt_delete_display;
+    ChangeEvents m_evt_delete_reveal;
+    std::vector<std::wstring> m_display_effect_ids;
+    std::vector<std::wstring> m_reveal_effect_ids;
     ChangeEvents m_evt_effects;
     IAIMPUITabSheet*    m_tab_about = nullptr;
     IAIMPUIWinControl* m_font_sz  = nullptr;  // SpinEdit

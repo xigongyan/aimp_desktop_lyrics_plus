@@ -17,7 +17,7 @@
 #include "apiPlugin.h"
 #include "apiThreading.h"
 
-#include "lyrics_window.h"
+#include "song_styles.h"
 
 class OptionsFrame;
 
@@ -51,8 +51,20 @@ public:
     // Public so the options frame can refresh itself when opened.
     void LoadAimpConfig(bool restore_position = false);
 
+    const SongStyles& GetSongStyles() const { return m_song_styles; }
+    const LyricTheme& GetBaseTheme() const { return m_base_theme; }
+    std::wstring ActiveStyleName() const;
+    void SetBaseTheme(const LyricTheme& theme);
+    bool ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects = nullptr);
+    std::vector<SongEntry> ListSongs() const;
+    bool ReplaceEffects(EffectRegistry effects);
+    bool ImportEffects(const wchar_t* path, std::optional<EffectKind> kind, std::wstring& error);
+
 private:
     ~AimpLyricPlugin();
+
+    SongEntry PlayingSong(IAIMPFileInfo* info = nullptr) const;
+    void ApplySongStyle(const std::wstring& song, bool force = false);
 
     void EnsureWindow();
     void FetchLyrics();
@@ -63,6 +75,7 @@ private:
     void CancelLrcReload();
     void CheckLrcReload();
     void SaveAimpConfig();
+    bool SaveProfileValues(const std::vector<std::pair<const wchar_t*, std::wstring>>& values);
     void MaybeShowWin7PlatformUpdatePrompt();
     // Reads a translated string from the merged localization.
     std::wstring Tr(const wchar_t* key, const wchar_t* fallback);
@@ -86,6 +99,9 @@ private:
     IAIMPMenuItem*                 m_menu_item = nullptr;
     OptionsFrame*                  m_options_frame = nullptr;
 
+    SongStyles m_song_styles;
+    LyricTheme m_base_theme;
+    std::wstring m_active_song;
     LyricsWindow* m_window = nullptr;
     bool          m_window_created = false;
     bool          m_hooked = false;

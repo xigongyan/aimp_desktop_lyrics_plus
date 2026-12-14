@@ -15,13 +15,22 @@ add_library(lyrics_provider STATIC
     src/lyrics_provider.h
 )
 
+# Embed the same effect-pack format accepted by the import dialog.
+set(AIMP_EFFECT_PACK "${CMAKE_CURRENT_SOURCE_DIR}/Effects/builtin.aimpleffects")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AIMP_EFFECT_PACK}")
+file(READ "${AIMP_EFFECT_PACK}" AIMP_BUILTIN_EFFECTS)
+configure_file(src/effect_builtin.h.in generated/effect_builtin.h @ONLY)
+
 # --- Lyrics Window (static lib) ---
 add_library(lyrics_window STATIC
     src/lyrics_window.cpp
     src/lyrics_window.h
+    src/effect_plugins.cpp
+    src/effect_plugins.h
     src/font_dialog.cpp
     src/font_dialog.h
 )
+target_include_directories(lyrics_window PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(lyrics_window PUBLIC
     lyrics_provider
     d2d1
@@ -34,6 +43,8 @@ target_link_libraries(lyrics_window PUBLIC
 add_library(aimp_desktop_lyric SHARED
     src/plugin.cpp
     src/plugin.h
+    src/song_styles.cpp
+    src/song_styles.h
     src/options_frame.cpp
     src/options_frame.h
 )
@@ -41,6 +52,7 @@ target_link_libraries(aimp_desktop_lyric
     lyrics_window
     lyrics_provider
     comctl32
+    comdlg32
 )
 # Install: install the packaged .aimppack via AIMP (Options... -> Plugins -> Install)
 
@@ -69,3 +81,14 @@ add_executable(test_parse_lrc
     src/lyrics_provider.h
 )
 target_compile_options(test_parse_lrc PRIVATE /utf-8)
+
+# --- Song style persistence and share format ---
+add_executable(test_song_styles
+    test/test_song_styles.cpp
+    src/song_styles.cpp
+)
+
+target_link_libraries(test_song_styles PRIVATE lyrics_window)
+
+add_executable(test_effect_plugins test/test_effect_plugins.cpp)
+target_link_libraries(test_effect_plugins PRIVATE lyrics_window)

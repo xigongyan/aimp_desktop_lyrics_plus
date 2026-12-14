@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lyrics_provider.h"
+#include "effect_plugins.h"
 
 #define NOMINMAX
 #include <optional>
@@ -17,44 +18,6 @@
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
 
-enum class LyricDisplayMode {
-    GentleRise = 2,
-    Crossfade,
-    LineRelay,
-    SoftZoom,
-    Instant,
-    Dreamy,
-    Count,
-};
-
-constexpr int kFirstLyricDisplayMode = static_cast<int>(LyricDisplayMode::GentleRise);
-constexpr int kLyricDisplayModeCount =
-    static_cast<int>(LyricDisplayMode::Count) - kFirstLyricDisplayMode;
-
-constexpr LyricDisplayMode LyricDisplayModeFromIndex(int saved_index) {
-    // Old standard and vertical-scroll settings migrate to the closest modes.
-    if (saved_index == 1) return LyricDisplayMode::GentleRise;
-    return saved_index >= kFirstLyricDisplayMode &&
-           saved_index < static_cast<int>(LyricDisplayMode::Count)
-        ? static_cast<LyricDisplayMode>(saved_index) : LyricDisplayMode::Crossfade;
-}
-
-enum class GlyphRevealStyle {
-    LeftToRight,
-    SoftEdge,
-    Diagonal,
-    BottomUp,
-    InkSpread,
-    LightSweep,
-    Fade,
-    Count,
-};
-
-constexpr GlyphRevealStyle GlyphRevealStyleFromIndex(int index) {
-    return index >= 0 && index < static_cast<int>(GlyphRevealStyle::Count)
-        ? static_cast<GlyphRevealStyle>(index) : GlyphRevealStyle::LeftToRight;
-}
-
 inline constexpr int kDefaultGlowRadius = 5;
 inline constexpr int kMaxGlowRadius = 24;
 
@@ -68,8 +31,8 @@ struct LyricTheme {
     DWRITE_FONT_WEIGHT font_weight = DWRITE_FONT_WEIGHT_REGULAR;
     std::wstring font_face_label;
     DWRITE_FONT_STYLE font_style = DWRITE_FONT_STYLE_NORMAL;
-    LyricDisplayMode display_mode = LyricDisplayMode::Crossfade;
-    GlyphRevealStyle glyph_reveal = GlyphRevealStyle::LeftToRight;
+    std::wstring display_mode = kDefaultDisplayEffect;
+    std::wstring glyph_reveal = kDefaultRevealEffect;
     bool highlight_enabled = true;
     bool glow_enabled = false;
     LyricGlow base_glow;
@@ -140,6 +103,8 @@ public:
     void SetPlaying(bool playing);
     void SetTheme(const LyricTheme& theme);
     const LyricTheme& GetTheme() const { return m_theme; }
+    const EffectRegistry& GetEffects() const { return m_effects; }
+    void SetEffects(EffectRegistry effects);
 
     HWND Hwnd() const { return m_hwnd; }
     bool IsVisible() const { return m_visible; }
@@ -206,6 +171,9 @@ private:
 
     LyricData  m_lyrics;
     LyricTheme m_theme;
+    EffectRegistry m_effects;
+    DisplayEffect m_display_effect;
+    RevealEffect m_reveal_effect;
     int        m_current_ms = 0;
     int        m_current_line = -1;
     bool       m_visible = false;
