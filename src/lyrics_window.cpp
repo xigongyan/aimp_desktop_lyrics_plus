@@ -616,13 +616,13 @@ bool LyricsWindow::Create(int width, int height) {
     m_hwnd = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
             (m_locked ? WS_EX_TRANSPARENT : 0),
-        kClassName, L"AIMP Desktop Lyric",
+        kClassName, L"AIMP Desktop Lyrics Plus",
         WS_POPUP,
         CW_USEDEFAULT, CW_USEDEFAULT, width, height,
         nullptr, nullptr, inst, this);
 
     if (!m_hwnd) return false;
-    ::SetWindowTextW(m_hwnd, L"AIMP Desktop Lyric");
+    ::SetWindowTextW(m_hwnd, L"AIMP Desktop Lyrics Plus");
 
     int sw = GetSystemMetrics(SM_CXSCREEN);
     int sh = GetSystemMetrics(SM_CYSCREEN);

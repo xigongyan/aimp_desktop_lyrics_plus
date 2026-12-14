@@ -21,10 +21,10 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-产物：`build/aimp_desktop_lyric.dll`（插件）与
+产物：`build/aimp_desktop_lyrics_plus.dll`（插件）与
 `build/test_lyrics_window.exe`（独立测试程序）。
 
-分发时请将插件打包为 `.aimppack`（一个 zip：内含 `aimp_desktop_lyric`
+分发时请将插件打包为 `.aimppack`（一个 zip：内含 `aimp_desktop_lyrics_plus`
 文件夹，其中 64 位 DLL 位于 `x64/` 下，另含 `Langs/`）。
 
 ---
@@ -49,11 +49,11 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Outputs: `build/aimp_desktop_lyric.dll` (plugin) and
+Outputs: `build/aimp_desktop_lyrics_plus.dll` (plugin) and
 `build/test_lyrics_window.exe` (standalone test).
 
 To distribute, package the plugin as an `.aimppack` (a zip containing the
-`aimp_desktop_lyric` folder with the 64-bit DLL under `x64/` and `Langs/`).
+`aimp_desktop_lyrics_plus` folder with the 64-bit DLL under `x64/` and `Langs/`).
 
 ---
 
@@ -79,8 +79,8 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Результат: `build/aimp_desktop_lyric.dll` (плагин) и
+Результат: `build/aimp_desktop_lyrics_plus.dll` (плагин) и
 `build/test_lyrics_window.exe` (автономный тест).
 
 Для распространения упакуйте плагин в `.aimppack` (zip, содержащий папку
-`aimp_desktop_lyric` с 64-битной DLL в `x64/` и папкой `Langs/`).
+`aimp_desktop_lyrics_plus` с 64-битной DLL в `x64/` и папкой `Langs/`).

@@ -2,7 +2,7 @@ param(
     [string]$RepoRoot = $PSScriptRoot,
     [string]$SdkUrl = 'https://aimp.ru/?do=download.file&id=15',
     [string]$SdkZip = $null,
-    [string]$AimppackName = 'aimp_desktop_lyric.aimppack',
+    [string]$AimppackName = 'aimp_desktop_lyrics_plus.aimppack',
     [switch]$SkipSdk
 )
 
@@ -58,28 +58,28 @@ if (Test-Path $chardetExe) {
     if ($LASTEXITCODE -ne 0) { throw "test_simple_chardet failed ($LASTEXITCODE)" }
 }
 
-$dll = Join-Path $buildDir 'Release\aimp_desktop_lyric.dll'
+$dll = Join-Path $buildDir 'Release\aimp_desktop_lyrics_plus.dll'
 if (-not (Test-Path $dll)) { throw "Build output not found: $dll" }
 
-$packRoot = Join-Path $env:TEMP 'aimp_desktop_lyric_pack'
+$packRoot = Join-Path $env:TEMP 'aimp_desktop_lyrics_plus_pack'
 if (Test-Path $packRoot) {
     Remove-Item -LiteralPath $packRoot -Recurse -Force
 }
-$pkg = Join-Path $packRoot 'aimp_desktop_lyric'
+$pkg = Join-Path $packRoot 'aimp_desktop_lyrics_plus'
 New-Item -ItemType Directory -Path (Join-Path $pkg 'Langs') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $pkg 'x64') -Force | Out-Null
 
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\ReadMe.txt') -Destination $pkg
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\english.lng') -Destination (Join-Path $pkg 'Langs')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\simplified_chinese.lng') -Destination (Join-Path $pkg 'Langs')
-Copy-Item -LiteralPath $dll -Destination (Join-Path $pkg 'x64\aimp_desktop_lyric.dll')
-Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\manifest.xml') -Destination (Join-Path $pkg 'x64\aimp_desktop_lyric.dll.manifest')
+Copy-Item -LiteralPath $dll -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll')
+Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\manifest.xml') -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll.manifest')
 
 $outPack = Join-Path $RepoRoot $AimppackName
 if (Test-Path $outPack) {
     Remove-Item -LiteralPath $outPack -Force
 }
-$tmpZip = Join-Path $env:TEMP 'aimp_desktop_lyric.zip'
+$tmpZip = Join-Path $env:TEMP 'aimp_desktop_lyrics_plus.zip'
 if (Test-Path $tmpZip) {
     Remove-Item -LiteralPath $tmpZip -Force
 }

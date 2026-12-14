@@ -59,14 +59,14 @@ int main() {
         std::string msg = "LRC not found at:\n";
         msg += std::string(lrc_path.begin(), lrc_path.end());
         msg += "\n\nUsage: test_lyrics_window.exe [path/to/file.lrc]";
-        MessageBoxA(nullptr, msg.c_str(), "AIMP Desktop Lyric - Test", MB_ICONERROR);
+        MessageBoxA(nullptr, msg.c_str(), "AIMP Desktop Lyrics Plus - Test", MB_ICONERROR);
         return 1;
     }
 
     LyricData lyrics;
     if (!ParseLRC(raw, lyrics)) {
         MessageBoxA(nullptr, "Failed to parse LRC file.",
-                    "AIMP Desktop Lyric - Test", MB_ICONERROR);
+                    "AIMP Desktop Lyrics Plus - Test", MB_ICONERROR);
         return 1;
     }
 
@@ -77,7 +77,7 @@ int main() {
     LyricsWindow win;
     if (!win.Create((int)(1125 * scale), (int)(120 * scale))) {
         MessageBoxA(nullptr, "Failed to create lyrics window.",
-                    "AIMP Desktop Lyric - Test", MB_ICONERROR);
+                    "AIMP Desktop Lyrics Plus - Test", MB_ICONERROR);
         return 1;
     }
 

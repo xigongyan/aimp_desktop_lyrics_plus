@@ -15,7 +15,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      AIMPPACK_NAME: ${{ startsWith(github.ref_name, 'v') && format('aimp_desktop_lyric_{0}.aimppack', github.ref_name) || 'aimp_desktop_lyric.aimppack' }}
+      AIMPPACK_NAME: ${{ startsWith(github.ref_name, 'v') && format('aimp_desktop_lyrics_plus_{0}.aimppack', github.ref_name) || 'aimp_desktop_lyrics_plus.aimppack' }}
 
     steps:
       - name: Checkout
@@ -28,7 +28,7 @@ jobs:
       - name: Upload .aimppack artifact
         uses: actions/upload-artifact@v5
         with:
-          name: aimp_desktop_lyric
+          name: aimp_desktop_lyrics_plus
           path: ${{ env.AIMPPACK_NAME }}
           if-no-files-found: error
 

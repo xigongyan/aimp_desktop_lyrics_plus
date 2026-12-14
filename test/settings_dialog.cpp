@@ -327,7 +327,7 @@ bool SettingsDialog::Show(HWND parent, LyricsWindow* lyrics) {
     RegisterClassExW(&wc);
 
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, wc.lpszClassName,
-                                 L"AIMP Desktop Lyric - Settings",
+                                 L"AIMP Desktop Lyrics Plus - Settings",
                                  WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                                  CW_USEDEFAULT, CW_USEDEFAULT,
                                  360, 490, parent, nullptr,

@@ -52,7 +52,7 @@ ULONG WINAPI AimpLyricPlugin::Release() {
 TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     switch (Index) {
     case AIMP_PLUGIN_INFO_NAME:
-        return (TChar*)L"AIMP Desktop Lyric";
+        return (TChar*)L"AIMP Desktop Lyrics Plus";
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"0x114514BB";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
@@ -109,7 +109,7 @@ HRESULT WINAPI AimpLyricPlugin::Initialize(IAIMPCore* Core) {
             m_action->SetValueAsObject(AIMP_ACTION_PROPID_NAME,
                 make_str(m_core, caption.c_str()));
             m_action->SetValueAsObject(AIMP_ACTION_PROPID_GROUPNAME,
-                make_str(m_core, L"AIMP Desktop Lyric"));
+                make_str(m_core, L"AIMP Desktop Lyrics Plus"));
             int hotkey = m_action_mgr->MakeHotkey(AIMP_ACTION_HOTKEY_MODIFIER_CTRL, L'D');
             m_action->SetValueAsInt32(AIMP_ACTION_PROPID_DEFAULTLOCALHOTKEY, hotkey);
             m_action->SetValueAsObject(AIMP_ACTION_PROPID_EVENT,

@@ -1,4 +1,4 @@
-AIMP Desktop Lyric
+AIMP Desktop Lyrics Plus
 ==================
 
 [v1.0.2] Desktop lyrics overlay.
@@ -10,11 +10,15 @@ gradients, outlines, configurable background and smooth line transitions.
 Install
 -------
 1. Open AIMP: Main Menu -> Options... -> Plugins -> Install...
-2. Select aimp_desktop_lyric.aimppack and confirm.
+2. Select aimp_desktop_lyrics_plus.aimppack and confirm.
 3. Restart AIMP (plugins load at startup).
 
-Alternatively, extract the archive and copy the aimp_desktop_lyric folder
+Alternatively, extract the archive and copy the aimp_desktop_lyrics_plus folder
 into the AIMP Plugins directory.
+
+When upgrading from the previous plugin filename, disable the old plugin
+before enabling AIMP Desktop Lyrics Plus. Existing settings use the same
+AIMP profile.
 
 Project: https://github.com/cirtuslab/aimp_desktop_lyrics
 Issues:  https://github.com/cirtuslab/aimp_desktop_lyrics/issues

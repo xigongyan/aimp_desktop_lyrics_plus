@@ -1,6 +1,6 @@
 # TODO / v1.0.2 Development Plan
 
-This file is the working plan for AIMP Desktop Lyrics v1.0.2. Keep the
+This file is the working plan for AIMP Desktop Lyrics Plus v1.0.2. Keep the
 checkboxes synchronized with the actual working tree. v1.0.2 is a stability
 and existing-WIP release; large rendering features are explicitly deferred so
 they do not block the patch release.
@@ -120,7 +120,7 @@ and release-readiness work below are not complete yet.
   CUE/local-LRC fallback, right-click player controls, enhanced-LRC tag
   stripping, animation changes, localization and unlock assets.
 - [x] Run `build.ps1 -SkipSdk`, require all automated tests to pass, and
-  overwrite the local `aimp_desktop_lyric.aimppack` after every successful
+  overwrite the local `aimp_desktop_lyrics_plus.aimppack` after every successful
   final build so it is ready for installation testing.
 - [ ] Install the package in AIMP and manually smoke-test: first run, plugin
   reload, embedded/local/CUE lyrics, bilingual display, long intro, late LRC

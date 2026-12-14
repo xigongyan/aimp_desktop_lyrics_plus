@@ -1,4 +1,4 @@
-# AIMP Desktop Lyrics
+# AIMP Desktop Lyrics Plus
 
 [English](README.md) | [简体中文](README_zh-CN.md) | [Русский](README_ru-RU.md)
 

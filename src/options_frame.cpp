@@ -1145,7 +1145,7 @@ void OptionsFrame::ApplyLocalization() {
     if (m_lbl_about) {
         std::wstring about = Tr(
             L"AboutDescription",
-            L"AIMP Desktop Lyrics displays synchronized lyrics in a customizable desktop overlay.");
+            L"AIMP Desktop Lyrics Plus displays synchronized lyrics in a customizable desktop overlay.");
         about += L"\r\n" + Tr(
             L"AboutContextMenu",
             L"Right-click the lyrics window for playback controls and plugin settings.");

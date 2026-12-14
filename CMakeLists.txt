@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(aimp_desktop_lyric LANGUAGES CXX)
+project(aimp_desktop_lyrics_plus LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +40,7 @@ target_link_libraries(lyrics_window PUBLIC
 )
 
 # --- AIMP Plugin DLL ---
-add_library(aimp_desktop_lyric SHARED
+add_library(aimp_desktop_lyrics_plus SHARED
     src/plugin.cpp
     src/plugin.h
     src/song_styles.cpp
@@ -48,7 +48,7 @@ add_library(aimp_desktop_lyric SHARED
     src/options_frame.cpp
     src/options_frame.h
 )
-target_link_libraries(aimp_desktop_lyric
+target_link_libraries(aimp_desktop_lyrics_plus
     lyrics_window
     lyrics_provider
     comctl32
