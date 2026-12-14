@@ -39,7 +39,7 @@ static void LoadPos(LyricsWindow& win) {
 
 static void SavePos(const LyricsWindow& win) {
     int x, y;
-    win.GetPos(x, y);
+    if (!win.GetPos(x, y)) return;
     std::ofstream ofs(ExeDir() + L"/lyrics_pos.ini", std::ios::trunc);
     ofs << x << " " << y;
 }
@@ -82,6 +82,7 @@ int main() {
     }
 
     LoadPos(win);
+    win.OnSettingsChanged = [&]() { SavePos(win); };
     win.LoadSettings(ExeDir() + L"/lyrics_config.ini");
     win.OnSettingsRequested = [&]() {
         SettingsDialog dlg;

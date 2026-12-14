@@ -68,8 +68,6 @@ if (Test-Path $packRoot) {
 $pkg = Join-Path $packRoot 'aimp_desktop_lyric'
 New-Item -ItemType Directory -Path (Join-Path $pkg 'Langs') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $pkg 'x64') -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $pkg 'assets') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $RepoRoot 'assets\unlock.ico') -Destination (Join-Path $pkg 'assets\unlock.ico')
 
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\ReadMe.txt') -Destination $pkg
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\english.lng') -Destination (Join-Path $pkg 'Langs')

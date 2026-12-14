@@ -3,28 +3,84 @@
 #include "lyrics_provider.h"
 
 #define NOMINMAX
+#include <optional>
 #include <windows.h>
 #include <d2d1.h>
 #include <d2d1_1.h>
 #include <d2d1_3.h>
 #include <d3d11.h>
 #include <dwrite.h>
+#include <chrono>
 #include <functional>
 #include <string>
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
 
+enum class LyricDisplayMode {
+    GentleRise = 2,
+    Crossfade,
+    LineRelay,
+    SoftZoom,
+    Instant,
+    Dreamy,
+    Count,
+};
+
+constexpr int kFirstLyricDisplayMode = static_cast<int>(LyricDisplayMode::GentleRise);
+constexpr int kLyricDisplayModeCount =
+    static_cast<int>(LyricDisplayMode::Count) - kFirstLyricDisplayMode;
+
+constexpr LyricDisplayMode LyricDisplayModeFromIndex(int saved_index) {
+    // Old standard and vertical-scroll settings migrate to the closest modes.
+    if (saved_index == 1) return LyricDisplayMode::GentleRise;
+    return saved_index >= kFirstLyricDisplayMode &&
+           saved_index < static_cast<int>(LyricDisplayMode::Count)
+        ? static_cast<LyricDisplayMode>(saved_index) : LyricDisplayMode::Crossfade;
+}
+
+enum class GlyphRevealStyle {
+    LeftToRight,
+    SoftEdge,
+    Diagonal,
+    BottomUp,
+    InkSpread,
+    LightSweep,
+    Fade,
+    Count,
+};
+
+constexpr GlyphRevealStyle GlyphRevealStyleFromIndex(int index) {
+    return index >= 0 && index < static_cast<int>(GlyphRevealStyle::Count)
+        ? static_cast<GlyphRevealStyle>(index) : GlyphRevealStyle::LeftToRight;
+}
+
+inline constexpr int kDefaultGlowRadius = 5;
+inline constexpr int kMaxGlowRadius = 24;
+
+struct LyricGlow {
+    std::optional<D2D1_COLOR_F> color;
+    int radius = kDefaultGlowRadius;
+};
+
 struct LyricTheme {
     std::wstring font_name       = L"\u5FAE\u8F6F\u96C5\u9ED1";   // Microsoft YaHei
     DWRITE_FONT_WEIGHT font_weight = DWRITE_FONT_WEIGHT_REGULAR;
+    std::wstring font_face_label;
+    DWRITE_FONT_STYLE font_style = DWRITE_FONT_STYLE_NORMAL;
+    LyricDisplayMode display_mode = LyricDisplayMode::Crossfade;
+    GlyphRevealStyle glyph_reveal = GlyphRevealStyle::LeftToRight;
+    bool highlight_enabled = true;
+    bool glow_enabled = false;
+    LyricGlow base_glow;
+    LyricGlow played_glow;
+    int unplayed_gradient_midpoint = 50;
+    int played_gradient_midpoint = 50;
     D2D1_COLOR_F text_current    = {0.0f, 1.0f, 1.0f, 1.0f};    // 00FFFF
     D2D1_COLOR_F text_next       = {0.5019608f, 1.0f, 1.0f, 1.0f}; // 80FFFF
-    // Linear gradient (top -> bottom) per line; when gradient_enabled is
-    // false the top color is used as a solid fill.
+    // The two configured colors are the top and bottom gradient stops.
     D2D1_COLOR_F text_current_end = {1.0f, 0.5019608f, 0.7529412f, 1.0f}; // FF80C0
     D2D1_COLOR_F text_next_end    = {1.0f, 0.6588235f, 0.8274510f, 1.0f}; // FFA8D3
-    bool         gradient_enabled = true;
     D2D1_COLOR_F outline         = {0.0f, 0.0f, 0.0f, 0.75f};
     D2D1_COLOR_F outline_next    = {0.0f, 0.0f, 0.0f, 0.75f};   // next line outline
     // Backup of the user's custom palette. Selecting a preset overwrites the
@@ -33,15 +89,10 @@ struct LyricTheme {
     D2D1_COLOR_F custom_text_next        = {0.5019608f, 1.0f, 1.0f, 1.0f};   // 80FFFF
     D2D1_COLOR_F custom_text_current_end = {1.0f, 0.5019608f, 0.7529412f, 1.0f}; // FF80C0
     D2D1_COLOR_F custom_text_next_end    = {1.0f, 0.6588235f, 0.8274510f, 1.0f}; // FFA8D3
-    D2D1_COLOR_F btn_color       = {1.0f, 1.0f, 1.0f, 0.4f};
-    D2D1_COLOR_F btn_hover       = {1.0f, 0.3f, 0.3f, 0.9f};
-    D2D1_COLOR_F btn_active      = {0.3f, 0.9f, 0.3f, 0.9f};
     bool         background_enabled = false;
     D2D1_COLOR_F background      = {0.0f, 0.0f, 0.0f, 0.45f};
-    bool         line_fade_enabled = true;
     float font_size_current      = 38.4f;
     float font_size_normal       = 32.0f;
-    int   visible_lines          = 2;
     int   color_scheme           = 6;   // 0..5 preset, 6 = custom (see options_frame.h)
     float line_spacing           = 1.6f;
 };
@@ -109,7 +160,7 @@ public:
     void SetShowTranslation(bool show, bool manual = false);
 
     void MoveTo(int x, int y);
-    void GetPos(int& x, int& y) const;
+    bool GetPos(int& x, int& y) const;
     void GetSize(int& w, int& h) const;
 
     // Called whenever settings change (font, color, pin, line count)
@@ -129,7 +180,6 @@ public:
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    static LRESULT CALLBACK UnlockBtnProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
 
     bool InitD2D();
@@ -148,10 +198,7 @@ private:
     void TogglePin();
     void ShowContextMenu(int x, int y);
     void UpdatePanState();
-    void RefreshUnlockButtonMetrics(UINT dpi = 0);
-    void UpdateUnlockButton();
-    void ShowUnlockButton();
-    void HideUnlockButton();
+    bool HasPlaybackAnimation() const;
 
     HWND m_hwnd = nullptr;
     int  m_width = 800, m_height = 120;
@@ -188,39 +235,23 @@ private:
     // than this, treat it as a seek and re-anchor the per-line clock. Kept in
     // line with the ~0.5 s end-hold margin, which absorbs smaller jitter.
     static const int kResyncThresholdMs = 500;
-    // Crossfade between complete lyric blocks (including bilingual/two-line
-    // layouts). Explicit seeks bypass the transition.
-    static const int kLineFadeDurationMs = 220;
     // Clamp one delayed timer update so a temporary render/message stall
     // cannot consume the complete transition in a single invisible step.
     static const int kMaxLineFadeFrameStepMs = 64;
     static const int kNoFadeLine = -2;
-    UINT_PTR  m_anim_timer     = 0;
-    // Hover-to-unlock: when locked, a small button appears after the mouse
-    // hovers the window for 1 second; the button is a separate topmost
-    // window so it stays clickable while the overlay is mouse-transparent.
-    static const UINT_PTR kHoverTimerId  = 0x4C48;   // 'LH'
-    static const int      kHoverShowMs   = 1000;
-    UINT_PTR  m_hover_timer     = 0;
-    ULONGLONG m_hover_start     = 0;   // tick when the mouse entered the window
-    bool      m_hover_active    = false;
-    ULONGLONG m_hover_leave     = 0;   // tick when the mouse left the window
-    bool      m_btn_visible     = false;
-    HWND      m_unlock_btn      = nullptr;
-    int       m_unlock_btn_size = 0;   // scaled button size
-    UINT      m_unlock_btn_dpi  = 0;
-    HICON     m_unlock_icon     = nullptr;
-    bool      m_unlock_btn_hovered = false;
-    bool      m_unlock_btn_pressed = false;
+    UINT_PTR  m_anim_timer = 0;
+    bool      m_anim_timer_fallback = false;
+    std::chrono::steady_clock::time_point m_next_anim_frame;
     ULONGLONG m_anim_base_tick = 0;   // wall time of the last position resync
     int       m_anim_base_ms   = -1;  // playback ms at the last resync (-1 = unset)
     int       m_anim_ms        = 0;   // interpolated clock used by pan_offset
     bool      m_line_fade_active = false;
-    int       m_line_fade_from = kNoFadeLine; // -1 means the intro placeholder
+    int       m_line_fade_from = kNoFadeLine; // -1 means no active lyric before the first line
     int       m_line_fade_elapsed_ms = 0;
     ULONGLONG m_line_fade_tick = 0;
     void StartAnimTimer();
     void StopAnimTimer();
+    int LineFadeDurationMs() const;
     void StartLineFade(int from_line, ULONGLONG now);
     void FinishLineFade();
     void AdvanceLineFade(ULONGLONG now);
@@ -239,6 +270,7 @@ private:
     bool                m_is_windows7 = false;
     bool                m_has_d2d11_runtime = false;
     bool                m_effects_available = false;
+    ID2D1StrokeStyle*    m_round_stroke = nullptr;
     ID2D1Factory*        m_d2d_factory = nullptr;
     IDWriteFactory*      m_dw_factory  = nullptr;
     ID3D11Device*        m_d3d_device  = nullptr;
@@ -251,9 +283,9 @@ private:
     ID2D1SolidColorBrush* m_fill_brush = nullptr;  // solid fill; m_brush stays the outline brush
     ID2D1LinearGradientBrush* m_grad_cur  = nullptr;  // current line gradient
     ID2D1LinearGradientBrush* m_grad_next = nullptr;  // next line gradient
+    ID2D1SolidColorBrush* m_effect_brush = nullptr;
     IDWriteTextFormat*   m_fmt_current = nullptr;
     IDWriteTextFormat*   m_fmt_normal  = nullptr;
-    IDWriteTextFormat*   m_fmt_btn     = nullptr;
 
     // Off-screen buffer
     HDC     m_buffer_dc  = nullptr;

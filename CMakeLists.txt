@@ -19,6 +19,8 @@ add_library(lyrics_provider STATIC
 add_library(lyrics_window STATIC
     src/lyrics_window.cpp
     src/lyrics_window.h
+    src/font_dialog.cpp
+    src/font_dialog.h
 )
 target_link_libraries(lyrics_window PUBLIC
     lyrics_provider

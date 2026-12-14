@@ -49,7 +49,7 @@ public:
 
     // Re-reads all settings from the AIMP config into the lyrics window.
     // Public so the options frame can refresh itself when opened.
-    void LoadAimpConfig();
+    void LoadAimpConfig(bool restore_position = false);
 
 private:
     ~AimpLyricPlugin();

@@ -67,16 +67,25 @@ private:
     std::wstring Tr(const wchar_t* key, const wchar_t* fallback);
     // (Re)initializes all controls from the current (config-loaded) theme.
     void InitControls();
+    void InitEffects(const LyricTheme& theme);
+    void LocalizeEffects();
+    void UpdateEffectsEnabled();
+    void ApplyEffects(LyricTheme& theme);
     void OnSchemeChanged();
     void MarkCustomScheme();
     void RebuildSchemeItems();
     // Sets localized captions on all controls.
     void ApplyLocalization();
-    // Composes "FontName, Size, Style" into the font button caption.
+    // Shows the selected font family on the button.
     void UpdateFontCaption();
-    // Rebuilds the small color-swatch images next to the color buttons.
-    void RefreshColorSwatches();
-    void SetSwatch(IAIMPUIControl* ctl, D2D1_COLOR_F c);
+    void SetLyricColors(const LyricTheme& theme);
+    void SetGradientMidpoints(const LyricTheme& theme);
+    void RefreshColorInputs();
+    struct ColorInput;
+    void RefreshColorInput(ColorInput& input);
+    void OnColorInputChanged(ColorInput& input, bool updates_scheme);
+    void CreateColorInput(IAIMPUIWinControl* parent, const wchar_t* name,
+                          ColorInput& input, bool updates_scheme, int edit_width, int left_margin = 0);
     // Shows the slider value as a percentage label ("60%").
     void UpdateOpacityLabel();
     // Same for the second (upcoming) line's opacity slider.
@@ -87,7 +96,6 @@ private:
     void Apply();
     void NotifyChanged();
     IAIMPString* S(const wchar_t* s);
-    static IAIMPImage2* MakeColorImage(IAIMPCore* core, D2D1_COLOR_F c, int w, int h);
 
     LONG m_ref = 1;
     IAIMPCore*      m_core    = nullptr;
@@ -102,29 +110,43 @@ private:
     IAIMPUIPageControl* m_page_control = nullptr;
     IAIMPUITabSheet*    m_tab_window = nullptr;
     IAIMPUITabSheet*    m_tab_styles = nullptr;
+    IAIMPUIWinControl* m_styles_scroll = nullptr;
+    IAIMPUIWinControl* m_lyric_display_group = nullptr;
+    IAIMPUIWinControl* m_display_mode_label = nullptr;
+    IAIMPUIWinControl* m_display_mode = nullptr;
+    IAIMPUIWinControl* m_highlight = nullptr;
+    IAIMPUIWinControl* m_glyph_reveal = nullptr;
+    IAIMPUIWinControl* m_glyph_reveal_label = nullptr;
+    IAIMPUIWinControl* m_glow = nullptr;
+    ChangeEvents m_evt_effects;
     IAIMPUITabSheet*    m_tab_about = nullptr;
     IAIMPUIWinControl* m_font_sz  = nullptr;  // SpinEdit
-    IAIMPUIWinControl* m_lines    = nullptr;  // ComboBox
     IAIMPUIWinControl* m_opacity  = nullptr;  // Slider
     IAIMPUIWinControl* m_pin      = nullptr;  // CheckBox
     IAIMPUIWinControl* m_lock     = nullptr;  // CheckBox
     IAIMPUIWinControl* m_show_trans = nullptr; // CheckBox (show translation)
-    IAIMPUIWinControl* m_line_fade = nullptr; // CheckBox (smooth line transition)
-    IAIMPUIWinControl* m_grad     = nullptr;  // CheckBox (gradient fill)
     IAIMPUIWinControl* m_show_background = nullptr; // CheckBox (window background)
-    IAIMPUIWinControl* m_btn_background = nullptr;  // Button (background color)
     IAIMPUIWinControl* m_background_opacity = nullptr; // Slider (background opacity)
-    IAIMPUIWinControl* m_btn_cur  = nullptr;  // Button (current color)
-    IAIMPUIWinControl* m_btn_next = nullptr;  // Button (next color)
-    IAIMPUIWinControl* m_btn_cur_end  = nullptr;  // Button (current gradient end)
-    IAIMPUIWinControl* m_btn_next_end = nullptr;  // Button (next gradient end)
-    IAIMPUIWinControl* m_btn_out  = nullptr;  // Button (outline color)
-    IAIMPUIWinControl* m_btn_next_out = nullptr;  // Button (next line outline color)
+    struct ColorInput {
+        IAIMPUIWinControl* label = nullptr;
+        IAIMPUIWinControl* edit = nullptr;
+        ChangeEvents events;
+        D2D1_COLOR_F color = {};
+        bool allow_empty = false;
+        void ReleaseControls();
+    };
+    ColorInput m_lyric_colors[6];
+    ColorInput m_glow_colors[2];
+    IAIMPUIWinControl* m_glow_range_labels[2] = {};
+    IAIMPUIWinControl* m_glow_ranges[2] = {};
+    IAIMPUIWinControl* m_gradient_labels[2] = {};
+    IAIMPUIWinControl* m_gradient_midpoints[2] = {};
+    ChangeEvents m_evt_gradient_midpoint;
+    ColorInput m_background_color;
+    bool m_refreshing_color_inputs = false;
     IAIMPUIWinControl* m_btn_font = nullptr;  // Button (font dialog)
     IAIMPUIWinControl* m_lbl_size = nullptr;  // Label ("Size")
     IAIMPUIWinControl* m_row_size = nullptr;  // Panel (size label + spin)
-    IAIMPUIWinControl* m_lbl_lines = nullptr; // Label ("Lines")
-    IAIMPUIWinControl* m_row_lines = nullptr; // Panel (lines label + combo)
     IAIMPUIWinControl* m_lbl_opacity = nullptr;      // Label ("Opacity")
     IAIMPUIWinControl* m_lbl_opacity_val = nullptr;  // Label ("60%")
     IAIMPUIWinControl* m_row_opacity = nullptr;      // Panel (opacity row)
@@ -134,7 +156,6 @@ private:
     IAIMPUIWinControl* m_row_opacity_next = nullptr;      // Panel (second opacity row)
     IAIMPUIWinControl* m_row_colors = nullptr;       // Panel (all 3 color rows)
     IAIMPUIWinControl* m_row_colors_end = nullptr;   // Panel (gradient end colors row)
-    IAIMPUIWinControl* m_row_grad = nullptr;         // Panel (gradient checkbox row)
     IAIMPUIWinControl* m_row_checks = nullptr;       // Panel (show translation row)
     IAIMPUIWinControl* m_row_window_checks = nullptr; // Panel (pin/lock row)
     IAIMPUIWinControl* m_row_background = nullptr;   // Panel (background checkbox/color)
@@ -143,13 +164,6 @@ private:
     IAIMPUIWinControl* m_lbl_background_opacity_val = nullptr;
     IAIMPUIWinControl* m_row_scheme = nullptr;       // Panel (preset scheme combo row)
     IAIMPUIWinControl* m_combo_scheme = nullptr;     // ComboBox (color scheme)
-    IAIMPUIControl*    m_sw_cur   = nullptr;  // Image (current color swatch)
-    IAIMPUIControl*    m_sw_next  = nullptr;  // Image (next color swatch)
-    IAIMPUIControl*    m_sw_cur_end  = nullptr;  // Image (current gradient end)
-    IAIMPUIControl*    m_sw_next_end = nullptr;  // Image (next gradient end)
-    IAIMPUIControl*    m_sw_out   = nullptr;  // Image (outline color swatch)
-    IAIMPUIControl*    m_sw_next_out = nullptr;  // Image (next line outline swatch)
-    IAIMPUIControl*    m_sw_background = nullptr; // Image (background color swatch)
     IAIMPUIWinControl* m_gb_font  = nullptr;  // GroupBox (Font)
     IAIMPUIWinControl* m_gb_disp  = nullptr;  // GroupBox (Display)
     IAIMPUIWinControl* m_gb_color = nullptr;  // GroupBox (Styles)
@@ -162,33 +176,16 @@ private:
     IAIMPUIWinControl* m_lbl_issue = nullptr;  // Label (Issue Report link)
 
     // Event adapters
-    ChangeEvents m_evt_font, m_evt_lines, m_evt_opacity, m_evt_opacity_next;
-    ChangeEvents m_evt_pin, m_evt_lock, m_evt_show_trans, m_evt_line_fade;
-    ChangeEvents m_evt_font_btn, m_evt_grad;
-    ChangeEvents m_evt_show_background, m_evt_background_color;
+    ChangeEvents m_evt_font, m_evt_opacity, m_evt_opacity_next;
+    ChangeEvents m_evt_pin, m_evt_lock, m_evt_show_trans;
+    ChangeEvents m_evt_font_btn;
+    ChangeEvents m_evt_show_background;
     ChangeEvents m_evt_background_opacity;
-    ChangeEvents m_evt_color_cur, m_evt_color_next, m_evt_color_out;
-    ChangeEvents m_evt_color_cur_end, m_evt_color_next_end;
-    ChangeEvents m_evt_color_next_out;
     ChangeEvents m_evt_scheme;
 
-    // Pending values picked via modal dialogs - applied only on Save.
-    bool          m_pick_cur  = false;
-    bool          m_pick_next = false;
-    bool          m_pick_cur_end  = false;
-    bool          m_pick_next_end = false;
-    bool          m_pick_out  = false;
-    bool          m_pick_next_out = false;
-    bool          m_pick_font = false;
-    bool          m_pick_background = false;
-    D2D1_COLOR_F  m_color_cur  = {0, 1, 1, 1};               // 00FFFF
-    D2D1_COLOR_F  m_color_next = {0.5019608f, 1, 1, 1};      // 80FFFF
-    D2D1_COLOR_F  m_color_cur_end  = {1, 0.5019608f, 0.7529412f, 1}; // FF80C0
-    D2D1_COLOR_F  m_color_next_end = {1, 0.6588235f, 0.8274510f, 1}; // FFA8D3
-    D2D1_COLOR_F  m_color_out  = {0, 0, 0, 0.75f};
-    D2D1_COLOR_F  m_color_next_out = {0, 0, 0, 0.75f};
-    D2D1_COLOR_F  m_color_background = {0, 0, 0, 0.45f};
     std::wstring  m_font_name  = L"\u5FAE\u8F6F\u96C5\u9ED1"; // Microsoft YaHei
+    std::wstring m_font_face_label;
+    DWRITE_FONT_STYLE m_font_style = DWRITE_FONT_STYLE_NORMAL;
     DWRITE_FONT_WEIGHT m_font_weight = DWRITE_FONT_WEIGHT_REGULAR;
     int           m_scheme_index = kLyricCustomIndex;  // selected scheme
 };

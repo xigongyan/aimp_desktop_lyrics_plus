@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <climits>
+#include <cmath>
 #include "plugin.h"
 #include "options_frame.h"
 
@@ -203,7 +206,7 @@ void AimpLyricPlugin::EnsureWindow() {
         m_window = nullptr;
         return;
     }
-    LoadAimpConfig();
+    LoadAimpConfig(true);
     if (m_player && m_window)
         m_window->SetPlaying(m_player->GetState() == AIMP_PLAYER_STATE_PLAYING);
     m_window->OnSettingsChanged = [this]() { SaveAimpConfig(); };
@@ -397,7 +400,7 @@ void AimpLyricPlugin::UpdateMenuChecked() {
             m_window && m_window->IsVisible() ? 1 : 0);
 }
 
-void AimpLyricPlugin::LoadAimpConfig() {
+void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     if (!m_config || !m_window) return;
     auto rd_str = [&](const wchar_t* key, const wchar_t* def) {
         IAIMPString* k = make_str(m_core, key);
@@ -418,7 +421,7 @@ void AimpLyricPlugin::LoadAimpConfig() {
         m_config->GetValueAsInt64(k, &v);
         return (int)v;
     };
-    auto rd_clr = [&](const wchar_t* key, D2D1_COLOR_F def) -> D2D1_COLOR_F {
+    auto rd_clr = [&](const wchar_t* key, D2D1_COLOR_F def, bool* present = nullptr) -> D2D1_COLOR_F {
         IAIMPString* k = make_str(m_core, key);
         IAIMPString* v = nullptr;
         if (SUCCEEDED(m_config->GetValueAsString(k, &v)) && v) {
@@ -430,6 +433,7 @@ void AimpLyricPlugin::LoadAimpConfig() {
                     long val = wcstol(std::wstring(h + off, 2).c_str(), nullptr, 16);
                     return (float)(val & 0xFF) / 255.0f;
                 };
+                if (present) *present = true;
                 return {hex2(0), hex2(2), hex2(4), def.a};
             }
         }
@@ -441,20 +445,36 @@ void AimpLyricPlugin::LoadAimpConfig() {
 
     LyricTheme t = m_window->GetTheme();   // copy, so SetTheme() can rebuild fonts
     t.font_name         = rd_str(L"Lyrics\\FontName", L"\u5FAE\u8F6F\u96C5\u9ED1");
+    t.font_face_label   = rd_str(L"Lyrics\\FontFaceLabel", L"");
     t.font_weight       = (DWRITE_FONT_WEIGHT)rd_int(L"Lyrics\\FontWeight", (int)DWRITE_FONT_WEIGHT_REGULAR);
+    t.font_style = rd_int(L"Lyrics\\FontStyle", 0) == DWRITE_FONT_STYLE_ITALIC
+        ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
+    t.display_mode = LyricDisplayModeFromIndex(rd_int(L"Lyrics\\DisplayMode", 0));
+    t.unplayed_gradient_midpoint = std::clamp(rd_int(L"Lyrics\\UnplayedGradientMidpoint", 50), 1, 99);
+    t.played_gradient_midpoint = std::clamp(rd_int(L"Lyrics\\PlayedGradientMidpoint", 50), 1, 99);
+    t.glyph_reveal = GlyphRevealStyleFromIndex(rd_int(L"Lyrics\\GlyphRevealStyle", 0));
+    t.highlight_enabled = rd_int(L"Lyrics\\HighlightEnabled", 1) != 0;
+    t.glow_enabled = rd_int(L"Lyrics\\GlowEnabled", 0) != 0;
+    const auto read_glow = [&](const wchar_t* color_key, const wchar_t* radius_key) {
+        LyricGlow glow;
+        bool present = false;
+        const auto color = rd_clr(color_key, {0, 0, 0, 1}, &present);
+        if (present) glow.color = color;
+        glow.radius = std::clamp(rd_int(radius_key, kDefaultGlowRadius), 0, kMaxGlowRadius);
+        return glow;
+    };
+    t.base_glow = read_glow(L"Lyrics\\BaseGlowColor", L"Lyrics\\BaseGlowRadius");
+    t.played_glow = read_glow(L"Lyrics\\PlayedGlowColor", L"Lyrics\\PlayedGlowRadius");
     t.font_size_current = rd_flt(L"Lyrics\\FontSizeCurrent", 38.4f);
     t.font_size_normal  = rd_flt(L"Lyrics\\FontSizeNormal", 32.0f);
-    t.visible_lines     = rd_int(L"Lyrics\\VisibleLines", 2);
     t.text_current      = rd_clr(L"Lyrics\\ColorCurrent", {0,1,1,1});
     t.text_next         = rd_clr(L"Lyrics\\ColorNext", {0.5019608f,1,1,1});
     t.text_current_end  = rd_clr(L"Lyrics\\ColorCurrentEnd", {1,0.5019608f,0.7529412f,1});
     t.text_next_end     = rd_clr(L"Lyrics\\ColorNextEnd", {1,0.6588235f,0.8274510f,1});
     t.outline           = rd_clr(L"Lyrics\\ColorOutline", {0,0,0,0.75f});
     t.outline_next      = rd_clr(L"Lyrics\\ColorOutlineNext", {0,0,0,0.75f});
-    t.gradient_enabled  = rd_int(L"Lyrics\\GradientEnabled", 1) != 0;
     t.background_enabled = rd_int(L"Lyrics\\BackgroundEnabled", 0) != 0;
     t.background         = rd_clr(L"Lyrics\\BackgroundColor", {0,0,0,0.45f});
-    t.line_fade_enabled  = rd_int(L"Lyrics\\LineFadeEnabled", 1) != 0;
     t.custom_text_current     = rd_clr(L"Lyrics\\CustomColorCurrent", {0,1,1,1});
     t.custom_text_next        = rd_clr(L"Lyrics\\CustomColorNext", {0.5019608f,1,1,1});
     t.custom_text_current_end = rd_clr(L"Lyrics\\CustomColorCurrentEnd", {1,0.5019608f,0.7529412f,1});
@@ -490,6 +510,17 @@ void AimpLyricPlugin::LoadAimpConfig() {
     m_window->SetPinned(rd_int(L"Lyrics\\Pinned", 1) != 0);
     m_window->SetLocked(rd_int(L"Lyrics\\Locked", 0) != 0);
     m_window->SetShowTranslation(rd_int(L"Lyrics\\ShowTranslation", 0) != 0);
+    if (restore_position) {
+        const int x = rd_int(L"Lyrics\\WindowX", INT_MIN);
+        const int y = rd_int(L"Lyrics\\WindowY", INT_MIN);
+        int width, height;
+        m_window->GetSize(width, height);
+        if (x != INT_MIN && y != INT_MIN && x <= INT_MAX - width && y <= INT_MAX - height) {
+            const RECT saved_rect{x, y, x + width, y + height};
+            if (MonitorFromRect(&saved_rect, MONITOR_DEFAULTTONULL))
+                m_window->MoveTo(x, y);
+        }
+    }
     // Restore the window's visibility (toggled via Ctrl+D / main menu).
     if (rd_int(L"Lyrics\\Visible", 1) != 0)
         m_window->Show();
@@ -514,26 +545,41 @@ void AimpLyricPlugin::SaveAimpConfig() {
     auto wr_clr = [&](const wchar_t* key, D2D1_COLOR_F c) {
         wchar_t buf[16];
         swprintf(buf, 16, L"%02X%02X%02X",
-                 (int)(c.r*255), (int)(c.g*255), (int)(c.b*255));
+                 static_cast<unsigned>(std::lround(c.r * 255)),
+                 static_cast<unsigned>(std::lround(c.g * 255)),
+                 static_cast<unsigned>(std::lround(c.b * 255)));
         wr_str(key, buf);
     };
 
     wr_str(L"Lyrics\\FontName",       t.font_name);
+    wr_str(L"Lyrics\\FontFaceLabel", t.font_face_label);
     wr_int(L"Lyrics\\FontWeight",     (int)t.font_weight);
+    wr_int(L"Lyrics\\FontStyle", static_cast<int>(t.font_style));
+    wr_int(L"Lyrics\\DisplayMode", static_cast<int>(t.display_mode));
+    wr_int(L"Lyrics\\UnplayedGradientMidpoint", t.unplayed_gradient_midpoint);
+    wr_int(L"Lyrics\\PlayedGradientMidpoint", t.played_gradient_midpoint);
+    wr_int(L"Lyrics\\GlyphRevealStyle", static_cast<int>(t.glyph_reveal));
+    wr_int(L"Lyrics\\HighlightEnabled", t.highlight_enabled);
+    wr_int(L"Lyrics\\GlowEnabled", t.glow_enabled);
+    const auto write_glow = [&](const wchar_t* color_key, const wchar_t* radius_key,
+                                const LyricGlow& glow) {
+        if (glow.color) wr_clr(color_key, *glow.color);
+        else wr_str(color_key, L"");
+        wr_int(radius_key, glow.radius);
+    };
+    write_glow(L"Lyrics\\BaseGlowColor", L"Lyrics\\BaseGlowRadius", t.base_glow);
+    write_glow(L"Lyrics\\PlayedGlowColor", L"Lyrics\\PlayedGlowRadius", t.played_glow);
     wr_flt(L"Lyrics\\FontSizeCurrent", t.font_size_current);
     wr_flt(L"Lyrics\\FontSizeNormal",  t.font_size_normal);
-    wr_int(L"Lyrics\\VisibleLines",   t.visible_lines);
     wr_clr(L"Lyrics\\ColorCurrent",   t.text_current);
     wr_clr(L"Lyrics\\ColorNext",      t.text_next);
     wr_clr(L"Lyrics\\ColorCurrentEnd", t.text_current_end);
     wr_clr(L"Lyrics\\ColorNextEnd",    t.text_next_end);
     wr_clr(L"Lyrics\\ColorOutline",   t.outline);
     wr_clr(L"Lyrics\\ColorOutlineNext", t.outline_next);
-    wr_int(L"Lyrics\\GradientEnabled", t.gradient_enabled ? 1 : 0);
     wr_int(L"Lyrics\\BackgroundEnabled", t.background_enabled ? 1 : 0);
     wr_clr(L"Lyrics\\BackgroundColor", t.background);
     wr_flt(L"Lyrics\\BackgroundOpacity", t.background.a);
-    wr_int(L"Lyrics\\LineFadeEnabled", t.line_fade_enabled ? 1 : 0);
     wr_int(L"Lyrics\\ColorScheme",     t.color_scheme);
     // Keep a separate copy of the custom palette so presets can't destroy it.
     if (t.color_scheme == kLyricCustomIndex) {
@@ -545,11 +591,17 @@ void AimpLyricPlugin::SaveAimpConfig() {
     wr_flt(L"Lyrics\\Opacity",        t.text_current.a);
     wr_flt(L"Lyrics\\OpacityNext",    t.text_next.a);
     wr_int(L"Lyrics\\Visible",        m_window->IsVisible() ? 1 : 0);
+    int x, y;
+    if (m_window->GetPos(x, y)) {
+        wr_int(L"Lyrics\\WindowX", x);
+        wr_int(L"Lyrics\\WindowY", y);
+    }
     wr_int(L"Lyrics\\Pinned",         m_window->IsPinned() ? 1 : 0);
     wr_int(L"Lyrics\\Locked",         m_window->IsLocked() ? 1 : 0);
     wr_int(L"Lyrics\\ShowTranslation", m_window->IsShowTranslation() ? 1 : 0);
     wr_int(L"Compatibility\\SuppressWin7PlatformUpdatePrompt",
            m_suppress_win7_platform_update_prompt ? 1 : 0);
+    m_config->FlushCache();
 }
 
 // ---------------------------------------------------------------------------
@@ -564,14 +616,6 @@ static std::wstring read_aimp_str(IAIMPPropertyList* pl, int prop_id) {
         return r;
     }
     return L"";
-}
-
-static void show_no_lyrics(LyricsWindow* win, IAIMPFileInfo* fi) {
-    if (!win || !fi) return;
-    LyricData d;
-    d.artist = read_aimp_str(fi, AIMP_FILEINFO_PROPID_ARTIST);
-    d.title  = read_aimp_str(fi, AIMP_FILEINFO_PROPID_TITLE);
-    win->SetLyrics(d);   // empty lines -> Render shows "Artist - Title"
 }
 
 // Splits unsynced text into lines, spaced 3 seconds apart.
@@ -598,9 +642,7 @@ static LyricData split_plain_text(const std::wstring& content) {
     return data;
 }
 
-// Returns true if the content was applied to the window, false if there is
-// no usable lyrics at all (the caller should then show the artist-title
-// placeholder instead of leaving stale lyrics on screen).
+// Returns true if the content supplied usable lyrics and was applied.
 static bool parse_and_apply(const std::wstring& content, int type, LyricsWindow* win) {
     if (!win || content.empty()) return false;
 
@@ -697,22 +739,14 @@ void CALLBACK AimpLyricPlugin::OnLyricsReceived(IAIMPLyrics* Lyrics, void* UserD
         }
     }
 
-    // No usable lyrics from the service (e.g. a CUE track whose embedded
-    // lyrics are empty for this song). Fall back to a local .lrc before
-    // showing the artist-title placeholder, so a timed local LRC still wins
-    // over empty CUE lyrics.
+    // A timed local LRC can still arrive while the service request is pending.
     if (!applied) {
         IAIMPFileInfo* fi = nullptr;
         if (self->m_player && SUCCEEDED(self->m_player->GetInfo(&fi)) && fi) {
-            if (self->TryLoadLocalLrc(fi)) {
-                fi->Release();
-                return;
-            }
-            show_no_lyrics(self->m_window, fi);
+            const bool loaded = self->TryLoadLocalLrc(fi);
             fi->Release();
-            return;
+            if (loaded) return;
         }
-        // Cannot even get the track info - clear everything.
         self->m_window->SetLyrics(LyricData{});
     }
 }
@@ -728,10 +762,8 @@ void AimpLyricPlugin::FetchLyrics() {
         return;
     }
 
-    // Default state for this track: artist-title placeholder. Real lyrics
-    // (if any) replace it below or via the async callback, so lyrics from
-    // the previous song are never left on screen.
-    show_no_lyrics(m_window, fi);
+    // Clear the previous track while looking up lyrics for the new one.
+    if (m_window) m_window->SetLyrics(LyricData{});
 
     // 1) Local .lrc has the highest priority (same path, .lrc extension, or
     // "Artist - Title.lrc"). It may not exist yet if an external plugin is
@@ -776,7 +808,6 @@ void AimpLyricPlugin::FetchLyrics() {
     // 4) Fallback: AIMP lyrics service
     if (m_lyrics_svc) {
         HRESULT hr = m_lyrics_svc->Get(fi, 0, OnLyricsReceived, this, nullptr);
-        if (FAILED(hr)) show_no_lyrics(m_window, fi);   // placeholder already shown
         LogLyric(L"service: requested, hr=" + std::to_wstring((long)hr));
     }
 
@@ -786,7 +817,7 @@ void AimpLyricPlugin::FetchLyrics() {
 
 // Attempts to load a timed .lrc for the current track and apply it.
 // Search order: same-name as the audio file first (e.g. "Disc 1.lrc" for
-// "Disc 1.flac"), then the entry/track name formatted like the placeholder
+// "Disc 1.flac"), then the entry/track name built from metadata
 // ("Artist - Title.lrc"). Returns true when usable timed lyrics were applied.
 bool AimpLyricPlugin::TryLoadLocalLrc(IAIMPFileInfo* fi) {
     if (!fi || !m_window) return false;
@@ -816,7 +847,7 @@ bool AimpLyricPlugin::TryLoadLocalLrc(IAIMPFileInfo* fi) {
 
     if (!artist.empty() && !title.empty()) {
         // Same directory as the audio file; entry name formatted like the
-        // placeholder ("Artist - Title.lrc").
+        // track metadata ("Artist - Title.lrc").
         auto slash = audio_path.find_last_of(L"\\/");
         std::wstring dir = slash == std::wstring::npos ? L"" : audio_path.substr(0, slash + 1);
         std::wstring base;

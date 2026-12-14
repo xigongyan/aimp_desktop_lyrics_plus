@@ -1,10 +1,11 @@
 #include "options_frame.h"
+#include "font_dialog.h"
 #include "plugin.h"
 #include <algorithm>
-#include <commdlg.h>
+#include <cmath>
 #include <cstdio>
+#include <string_view>
 #include <cstdlib>
-#include <vector>
 
 // Preset color schemes, sourced from the Corel TecColors .fill presets.
 // Per fill, the stop with the higher HSV value (brightness) is color1; the
@@ -30,33 +31,27 @@ OptionsFrame::OptionsFrame(IAIMPCore* core, AimpLyricPlugin* plugin, LyricsWindo
 
 OptionsFrame::~OptionsFrame() {
     auto rel = [](IUnknown** p) { if (*p) { (*p)->Release(); *p = nullptr; } };
-    rel((IUnknown**)&m_font_sz); rel((IUnknown**)&m_lines);
+    rel((IUnknown**)&m_font_sz);
     rel((IUnknown**)&m_opacity); rel((IUnknown**)&m_pin); rel((IUnknown**)&m_lock);
-    rel((IUnknown**)&m_show_trans); rel((IUnknown**)&m_line_fade);
-    rel((IUnknown**)&m_grad);
-    rel((IUnknown**)&m_show_background); rel((IUnknown**)&m_btn_background);
+    rel((IUnknown**)&m_show_trans);
+    rel((IUnknown**)&m_show_background);
     rel((IUnknown**)&m_background_opacity);
-    rel((IUnknown**)&m_btn_cur); rel((IUnknown**)&m_btn_next); rel((IUnknown**)&m_btn_out);
-    rel((IUnknown**)&m_btn_cur_end); rel((IUnknown**)&m_btn_next_end);
-    rel((IUnknown**)&m_btn_next_out);
+    for (auto& input : m_lyric_colors) input.ReleaseControls();
+    for (auto& label : m_gradient_labels) rel((IUnknown**)&label);
+    for (auto& edit : m_gradient_midpoints) rel((IUnknown**)&edit);
+    m_background_color.ReleaseControls();
     rel((IUnknown**)&m_btn_font);
     rel((IUnknown**)&m_lbl_size); rel((IUnknown**)&m_row_size);
-    rel((IUnknown**)&m_lbl_lines); rel((IUnknown**)&m_row_lines);
     rel((IUnknown**)&m_lbl_opacity); rel((IUnknown**)&m_lbl_opacity_val); rel((IUnknown**)&m_row_opacity);
     rel((IUnknown**)&m_opacity_next);
     rel((IUnknown**)&m_lbl_opacity_next); rel((IUnknown**)&m_lbl_opacity_next_val); rel((IUnknown**)&m_row_opacity_next);
     rel((IUnknown**)&m_row_colors); rel((IUnknown**)&m_row_colors_end);
-    rel((IUnknown**)&m_row_grad);
     rel((IUnknown**)&m_row_checks);
     rel((IUnknown**)&m_row_window_checks);
     rel((IUnknown**)&m_row_background); rel((IUnknown**)&m_row_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity_val);
     rel((IUnknown**)&m_row_scheme); rel((IUnknown**)&m_combo_scheme);
-    rel((IUnknown**)&m_sw_cur); rel((IUnknown**)&m_sw_next); rel((IUnknown**)&m_sw_out);
-    rel((IUnknown**)&m_sw_cur_end); rel((IUnknown**)&m_sw_next_end);
-    rel((IUnknown**)&m_sw_next_out);
-    rel((IUnknown**)&m_sw_background);
     rel((IUnknown**)&m_gb_font); rel((IUnknown**)&m_gb_disp);
     rel((IUnknown**)&m_gb_color);
     rel((IUnknown**)&m_gb_window);
@@ -66,6 +61,17 @@ OptionsFrame::~OptionsFrame() {
     rel((IUnknown**)&m_row_footer);
     rel((IUnknown**)&m_lbl_src); rel((IUnknown**)&m_lbl_issue);
     rel((IUnknown**)&m_tab_window); rel((IUnknown**)&m_tab_styles);
+    rel((IUnknown**)&m_display_mode);
+    rel((IUnknown**)&m_highlight);
+    rel((IUnknown**)&m_glyph_reveal);
+    rel((IUnknown**)&m_glyph_reveal_label);
+    rel((IUnknown**)&m_glow);
+    for (auto& input : m_glow_colors) input.ReleaseControls();
+    for (auto*& control : m_glow_range_labels) rel((IUnknown**)&control);
+    for (auto*& control : m_glow_ranges) rel((IUnknown**)&control);
+    rel((IUnknown**)&m_display_mode_label);
+    rel((IUnknown**)&m_lyric_display_group);
+    rel((IUnknown**)&m_styles_scroll);
     rel((IUnknown**)&m_tab_about); rel((IUnknown**)&m_page_control);
     if (m_form) { static_cast<IUnknown*>(m_form)->Release(); m_form = nullptr; }
     rel((IUnknown**)&m_ui_svc);
@@ -152,83 +158,103 @@ std::wstring OptionsFrame::Tr(const wchar_t* key, const wchar_t* fallback) {
     return out.empty() ? std::wstring(fallback) : out;
 }
 
-// ---- color & font dialogs (store into pending values, applied on Save) ----
-
-static bool pick_color_dlg(HWND owner, D2D1_COLOR_F& c) {
-    CHOOSECOLORW cc = {}; static COLORREF cust[16];
-    cc.lStructSize=sizeof(cc); cc.lpCustColors=cust; cc.Flags=CC_RGBINIT|CC_FULLOPEN;
-    cc.hwndOwner = owner;
-    cc.rgbResult = RGB((int)(c.r*255),(int)(c.g*255),(int)(c.b*255));
-    if (ChooseColorW(&cc)) {
-        c.r=GetRValue(cc.rgbResult)/255.0f; c.g=GetGValue(cc.rgbResult)/255.0f;
-        c.b=GetBValue(cc.rgbResult)/255.0f;
-        return true;
-    }
-    return false;
+void OptionsFrame::ColorInput::ReleaseControls() {
+    if (label) label->Release();
+    if (edit) edit->Release();
+    label = nullptr;
+    edit = nullptr;
 }
 
-// Opens the system font dialog prefilled with the NORMAL size (the same
-// value the size spin shows). Theme sizes are logical DIPs rendered at
-// size*dpi/96, so the pixel height for the dialog is MulDiv(size, dpi, 96)
-// and the round trip back is |lfHeight|*96/dpi. This keeps the dialog and
-// the size spin in sync on any DPI (no 28 -> 34 jump).
-static bool pick_font_dlg(HWND owner, std::wstring& name,
-                          DWRITE_FONT_WEIGHT& weight, float& size_norm) {
-    LOGFONTW lf = {};
-    wcscpy_s(lf.lfFaceName, name.c_str());
-    lf.lfWeight = (LONG)weight;
-    HDC sc = GetDC(nullptr); int dpi = GetDeviceCaps(sc, LOGPIXELSY); ReleaseDC(nullptr, sc);
-    lf.lfHeight = -MulDiv((int)(size_norm + 0.5f), dpi, 96);
-    CHOOSEFONTW cf = {};
-    cf.lStructSize = sizeof(cf);
-    cf.hwndOwner   = owner;
-    cf.lpLogFont   = &lf;
-    cf.Flags       = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
-    if (ChooseFontW(&cf)) {
-        name    = lf.lfFaceName;
-        weight  = (DWRITE_FONT_WEIGHT)lf.lfWeight;
-        float px = (float)std::abs(lf.lfHeight);
-        size_norm = px * 96.0f / dpi;
-        return true;
+static bool ParseRgb(std::wstring_view text, D2D1_COLOR_F& color) {
+    if (!text.empty() && text.front() == L'#') text.remove_prefix(1);
+    if (text.size() != 6) return false;
+    unsigned rgb = 0;
+    for (wchar_t ch : text) {
+        unsigned digit;
+        if (ch >= L'0' && ch <= L'9') digit = ch - L'0';
+        else if (ch >= L'A' && ch <= L'F') digit = ch - L'A' + 10;
+        else if (ch >= L'a' && ch <= L'f') digit = ch - L'a' + 10;
+        else return false;
+        rgb = (rgb << 4) | digit;
     }
-    return false;
+    color = {((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f,
+             (rgb & 255) / 255.0f, color.a};
+    return true;
 }
 
-// Builds a small solid-color image usable as a color-swatch icon.
-IAIMPImage2* OptionsFrame::MakeColorImage(IAIMPCore* core, D2D1_COLOR_F c, int w, int h) {
-    if (!core || w <= 0 || h <= 0) return nullptr;
-    IAIMPImage2* img = nullptr;
-    if (FAILED(core->CreateObject(IID_IAIMPImage2, (void**)&img))) return nullptr;
-    std::vector<RGBQUAD> bits((size_t)w * h);
-    BYTE r = (BYTE)((int)(c.r * 255.0f) & 0xFF);
-    BYTE g = (BYTE)((int)(c.g * 255.0f) & 0xFF);
-    BYTE b = (BYTE)((int)(c.b * 255.0f) & 0xFF);
-    for (auto& q : bits) {
-        q.rgbRed = r; q.rgbGreen = g; q.rgbBlue = b; q.rgbReserved = 0xFF;
-    }
-    if (FAILED(img->LoadFromBits(bits.data(), w, h))) {
-        img->Release();
-        return nullptr;
-    }
-    return img;
+void OptionsFrame::SetLyricColors(const LyricTheme& theme) {
+    const D2D1_COLOR_F colors[] = {theme.text_current, theme.text_current_end, theme.outline,
+                                  theme.text_next, theme.text_next_end, theme.outline_next};
+    for (int i = 0; i < 6; ++i) m_lyric_colors[i].color = colors[i];
+    RefreshColorInputs();
 }
 
-void OptionsFrame::SetSwatch(IAIMPUIControl* ctl, D2D1_COLOR_F c) {
-    if (!ctl) return;
-    IAIMPImage2* img = MakeColorImage(m_core, c, 22, 18);
-    if (!img) return;
-    ctl->SetValueAsObject(AIMPUI_IMAGE_PROPID_IMAGE, img);
-    img->Release();   // the control keeps its own reference
+void OptionsFrame::SetGradientMidpoints(const LyricTheme& theme) {
+    const int values[] = {theme.unplayed_gradient_midpoint, theme.played_gradient_midpoint};
+    for (int i = 0; i < 2; ++i) {
+        if (m_gradient_midpoints[i])
+            m_gradient_midpoints[i]->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, values[i]);
+    }
 }
 
-void OptionsFrame::RefreshColorSwatches() {
-    SetSwatch(m_sw_cur,  m_color_cur);
-    SetSwatch(m_sw_next, m_color_next);
-    SetSwatch(m_sw_cur_end,  m_color_cur_end);
-    SetSwatch(m_sw_next_end, m_color_next_end);
-    SetSwatch(m_sw_out,  m_color_out);
-    SetSwatch(m_sw_next_out, m_color_next_out);
-    SetSwatch(m_sw_background, m_color_background);
+void OptionsFrame::RefreshColorInputs() {
+    for (auto& input : m_lyric_colors) RefreshColorInput(input);
+}
+
+void OptionsFrame::RefreshColorInput(ColorInput& input) {
+    if (input.edit) {
+        wchar_t hex[8] = {};
+        if (!input.allow_empty || input.color.a != 0.0f)
+            swprintf(hex, 8, L"#%02X%02X%02X",
+                 static_cast<unsigned>(std::lround(input.color.r * 255)),
+                 static_cast<unsigned>(std::lround(input.color.g * 255)),
+                 static_cast<unsigned>(std::lround(input.color.b * 255)));
+        IAIMPString* text = S(hex);
+        m_refreshing_color_inputs = true;
+        input.edit->SetValueAsObject(AIMPUI_BASEEDIT_PROPID_TEXT, text);
+        m_refreshing_color_inputs = false;
+        text->Release();
+    }
+}
+
+void OptionsFrame::CreateColorInput(IAIMPUIWinControl* parent, const wchar_t* name,
+                                    ColorInput& input, bool updates_scheme, int edit_width,
+                                    int left_margin) {
+    IAIMPString* edit_id = S((std::wstring(name) + L"_rgb").c_str());
+    input.events.cb = [this, &input, updates_scheme](IUnknown*) {
+        OnColorInputChanged(input, updates_scheme);
+    };
+    m_ui_svc->CreateControl(m_form, parent, edit_id, &input.events,
+                            IID_IAIMPUIEdit, (void**)&input.edit);
+    edit_id->Release();
+    if (input.edit) {
+        input.edit->SetValueAsInt32(AIMPUI_BASEEDIT_PROPID_MAXLENGTH, 7);
+        left_ctl(input.edit, edit_width, 24, left_margin, 1);
+    }
+}
+
+void OptionsFrame::OnColorInputChanged(ColorInput& input, bool updates_scheme) {
+    if (m_refreshing_color_inputs || !input.edit) return;
+    IAIMPString* text = nullptr;
+    input.edit->GetValueAsObject(AIMPUI_BASEEDIT_PROPID_TEXT, IID_IAIMPString, (void**)&text);
+    const auto value = text ? std::wstring_view(text->GetData(), text->GetLength())
+                            : std::wstring_view{};
+    D2D1_COLOR_F color = input.color;
+    bool valid = false;
+    if (input.allow_empty && value.empty()) {
+        color = {};
+        valid = true;
+    } else {
+        if (input.allow_empty) color.a = 1.0f;
+        valid = ParseRgb(value, color);
+    }
+    if (text) text->Release();
+    if (!valid || (color.r == input.color.r && color.g == input.color.g &&
+                   color.b == input.color.b && color.a == input.color.a))
+        return;
+    input.color = color;
+    if (updates_scheme) MarkCustomScheme();
+    NotifyChanged();
 }
 
 void OptionsFrame::UpdateOpacityLabel() {
@@ -283,32 +309,30 @@ void OptionsFrame::Apply() {
         t.font_size_normal  = (float)v;
     }
     // Name/style come from the font dialog pick.
-    if (m_pick_font) {
+    if (m_btn_font) {
         t.font_name   = m_font_name;
         t.font_weight = m_font_weight;
+        t.font_style = m_font_style;
+        t.font_face_label = m_font_face_label;
     }
-    if (m_lines && SUCCEEDED(m_lines->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &v)) && v >= 0)
-        t.visible_lines = v + 1;
-    if (m_pick_cur)  t.text_current = m_color_cur;
-    if (m_pick_next) t.text_next    = m_color_next;
-    if (m_pick_cur_end)  t.text_current_end = m_color_cur_end;
-    if (m_pick_next_end) t.text_next_end    = m_color_next_end;
-    if (m_pick_out)  t.outline      = m_color_out;
-    if (m_pick_next_out) t.outline_next = m_color_next_out;
+    t.text_current = m_lyric_colors[0].color;
+    t.text_current_end = m_lyric_colors[1].color;
+    t.outline = m_lyric_colors[2].color;
+    t.text_next = m_lyric_colors[3].color;
+    t.text_next_end = m_lyric_colors[4].color;
+    t.outline_next = m_lyric_colors[5].color;
+    int* midpoints[] = {&t.unplayed_gradient_midpoint, &t.played_gradient_midpoint};
+    for (int i = 0; i < 2; ++i) {
+        if (m_gradient_midpoints[i] && SUCCEEDED(m_gradient_midpoints[i]->GetValueAsInt32(
+                AIMPUI_SPINEDIT_PROPID_VALUE, &v)))
+            *midpoints[i] = std::clamp(v, 1, 99);
+    }
     t.color_scheme = m_scheme_index;
-    if (m_grad) {
-        int v = 0;
-        if (SUCCEEDED(m_grad->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &v)))
-            t.gradient_enabled = (v != 0);
-    }
-    if (m_line_fade && SUCCEEDED(m_line_fade->GetValueAsInt32(
-            AIMPUI_CHECKBOX_PROPID_STATE, &v)))
-        t.line_fade_enabled = (v != 0);
     if (m_show_background && SUCCEEDED(m_show_background->GetValueAsInt32(
             AIMPUI_CHECKBOX_PROPID_STATE, &v)))
         t.background_enabled = (v != 0);
-    if (m_pick_background)
-        t.background = m_color_background;
+    if (m_background_color.edit)
+        t.background = m_background_color.color;
     if (m_background_opacity && SUCCEEDED(m_background_opacity->GetValueAsInt32(
             AIMPUI_SLIDER_PROPID_VALUE, &v)))
         t.background.a = v / 100.0f;
@@ -325,7 +349,11 @@ void OptionsFrame::Apply() {
         t.text_next_end.a = t.text_next.a;
         t.outline_next.a = t.text_next.a * 0.75f;
     }
+    ApplyEffects(t);
     m_lyrics->SetTheme(t);
+    m_background_color.color = t.background;
+    RefreshColorInput(m_background_color);
+    SetLyricColors(t);
     ApplyPinnedLocked();
     if (m_show_trans) {
         int v = 0;
@@ -352,7 +380,6 @@ void OptionsFrame::InitControls() {
     if (!m_lyrics) return;
     const LyricTheme& t = m_lyrics->GetTheme();
     if (m_font_sz) m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, (int)t.font_size_normal);
-    if (m_lines) m_lines->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, (std::max)(0, t.visible_lines - 1));
     if (m_opacity) m_opacity->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, (int)(t.text_current.a * 100));
     UpdateOpacityLabel();
     if (m_opacity_next) m_opacity_next->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, (int)(t.text_next.a * 100));
@@ -363,12 +390,6 @@ void OptionsFrame::InitControls() {
         m_lyrics->IsLocked() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     if (m_show_trans) m_show_trans->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
         m_lyrics->IsShowTranslation() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
-    if (m_line_fade) m_line_fade->SetValueAsInt32(
-        AIMPUI_CHECKBOX_PROPID_STATE,
-        t.line_fade_enabled ? AIMPUI_CHECKSTATE_CHECKED
-                            : AIMPUI_CHECKSTATE_UNCHECKED);
-    if (m_grad) m_grad->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
-        t.gradient_enabled ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     if (m_show_background) m_show_background->SetValueAsInt32(
         AIMPUI_CHECKBOX_PROPID_STATE,
         t.background_enabled ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
@@ -376,28 +397,24 @@ void OptionsFrame::InitControls() {
         AIMPUI_SLIDER_PROPID_VALUE, (int)(t.background.a * 100));
     UpdateBackgroundOpacityLabel();
 
-    // Reset pending picks so a reopened dialog never re-applies old choices.
-    m_pick_cur = m_pick_next = m_pick_cur_end = m_pick_next_end =
-        m_pick_out = m_pick_next_out = m_pick_font = m_pick_background = false;
-    m_color_cur  = t.text_current;
-    m_color_next = t.text_next;
-    m_color_cur_end  = t.text_current_end;
-    m_color_next_end = t.text_next_end;
-    m_color_out  = t.outline;
-    m_color_next_out = t.outline_next;
-    m_color_background = t.background;
+    SetLyricColors(t);
+    SetGradientMidpoints(t);
+    m_background_color.color = t.background;
+    RefreshColorInput(m_background_color);
     m_font_name  = t.font_name;
     m_font_weight = t.font_weight;
+    m_font_style = t.font_style;
+    m_font_face_label = t.font_face_label;
+    InitEffects(t);
     // Restore the color scheme combo; set the index first so the change
     // event (if any) recognizes it as a programmatic re-set.
     m_scheme_index = (std::max)(0, (std::min)(kLyricCustomIndex, t.color_scheme));
     if (m_combo_scheme)
         m_combo_scheme->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, m_scheme_index);
     UpdateFontCaption();
-    RefreshColorSwatches();
 }
 
-// Preset scheme picked in the combo: both lines use the same gradient.
+// Preset schemes set both playback palettes to the same gradient.
 void OptionsFrame::OnSchemeChanged() {
     if (!m_combo_scheme) return;
     int sel = 0;
@@ -409,23 +426,16 @@ void OptionsFrame::OnSchemeChanged() {
     m_scheme_index = sel;
     if (sel < kLyricPresetCount) {
         const LyricColorPreset& p = kLyricColorPresets[sel];
-        m_color_cur  = p.color1;
-        m_color_next = p.color1;
-        m_color_cur_end  = p.color2;
-        m_color_next_end = p.color2;
-        m_pick_cur = m_pick_next = m_pick_cur_end = m_pick_next_end = true;
-        RefreshColorSwatches();
+        m_lyric_colors[0].color = m_lyric_colors[3].color = p.color1;
+        m_lyric_colors[1].color = m_lyric_colors[4].color = p.color2;
     } else {
-        // "Custom": restore the user's backed-up palette. Selecting a preset
-        // overwrites the active colors; this backup brings them back.
         const LyricTheme& t = m_lyrics->GetTheme();
-        m_color_cur  = t.custom_text_current;
-        m_color_next = t.custom_text_next;
-        m_color_cur_end  = t.custom_text_current_end;
-        m_color_next_end = t.custom_text_next_end;
-        m_pick_cur = m_pick_next = m_pick_cur_end = m_pick_next_end = true;
-        RefreshColorSwatches();
+        m_lyric_colors[0].color = t.custom_text_current;
+        m_lyric_colors[1].color = t.custom_text_current_end;
+        m_lyric_colors[3].color = t.custom_text_next;
+        m_lyric_colors[4].color = t.custom_text_next_end;
     }
+    RefreshColorInputs();
     NotifyChanged();
 }
 
@@ -460,6 +470,138 @@ void OptionsFrame::RebuildSchemeItems() {
 }
 
 // Applies translated captions to every control.
+void OptionsFrame::InitEffects(const LyricTheme& theme) {
+    const auto check = [](IAIMPUIWinControl* control, bool enabled) {
+        if (control) control->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
+            enabled ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
+    };
+    check(m_highlight, theme.highlight_enabled);
+    check(m_glow, theme.glow_enabled);
+    if (m_display_mode)
+        m_display_mode->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX,
+                                       static_cast<int>(theme.display_mode) - kFirstLyricDisplayMode);
+    if (m_glyph_reveal)
+        m_glyph_reveal->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX,
+                                        static_cast<int>(theme.glyph_reveal));
+    const LyricGlow* glows[] = {&theme.base_glow, &theme.played_glow};
+    for (int i = 0; i < 2; ++i) {
+        auto& input = m_glow_colors[i];
+        input.color = glows[i]->color.value_or(D2D1_COLOR_F{});
+        RefreshColorInput(input);
+        if (m_glow_ranges[i])
+            m_glow_ranges[i]->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, glows[i]->radius);
+    }
+    UpdateEffectsEnabled();
+}
+
+void OptionsFrame::ApplyEffects(LyricTheme& theme) {
+    const auto check = [](IAIMPUIWinControl* control, bool& enabled) {
+        int state = 0;
+        if (control && SUCCEEDED(control->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &state)))
+            enabled = state == AIMPUI_CHECKSTATE_CHECKED;
+    };
+    check(m_highlight, theme.highlight_enabled);
+    check(m_glow, theme.glow_enabled);
+    int value = 0;
+    if (m_display_mode && SUCCEEDED(m_display_mode->GetValueAsInt32(
+            AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &value)) &&
+        value >= 0 && value < kLyricDisplayModeCount)
+        theme.display_mode = LyricDisplayModeFromIndex(value + kFirstLyricDisplayMode);
+    if (m_glyph_reveal && SUCCEEDED(m_glyph_reveal->GetValueAsInt32(
+            AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &value)))
+        theme.glyph_reveal = GlyphRevealStyleFromIndex(value);
+    LyricGlow* glows[] = {&theme.base_glow, &theme.played_glow};
+    for (int i = 0; i < 2; ++i) {
+        auto& input = m_glow_colors[i];
+        if (input.edit) {
+            if (input.color.a > 0.0f) glows[i]->color = input.color;
+            else glows[i]->color.reset();
+            RefreshColorInput(input);
+        }
+        if (m_glow_ranges[i] && SUCCEEDED(m_glow_ranges[i]->GetValueAsInt32(
+                AIMPUI_SPINEDIT_PROPID_VALUE, &value)))
+            glows[i]->radius = std::clamp(value, 0, kMaxGlowRadius);
+    }
+}
+
+void OptionsFrame::LocalizeEffects() {
+    auto caption = [&](IAIMPUIWinControl* control, int prop, const wchar_t* key,
+                       const wchar_t* fallback) {
+        if (!control) return;
+        IAIMPString* value = S(Tr(key, fallback).c_str());
+        control->SetValueAsObject(prop, value);
+        value->Release();
+    };
+    caption(m_lyric_display_group, AIMPUI_GROUPBOX_PROPID_CAPTION, L"LyricDisplay", L"Lyric Display");
+    caption(m_display_mode_label, AIMPUI_LABEL_PROPID_TEXT, L"DisplayMode", L"Display Mode");
+    caption(m_highlight, AIMPUI_CHECKBOX_PROPID_CAPTION, L"EnableHighlight", L"Played Text Highlight");
+    caption(m_glow, AIMPUI_CHECKBOX_PROPID_CAPTION, L"EnableGlow", L"Show Glow");
+    caption(m_glow_colors[0].label, AIMPUI_LABEL_PROPID_TEXT, L"BaseGlowColor", L"Base Glow Color");
+    caption(m_glow_colors[1].label, AIMPUI_LABEL_PROPID_TEXT, L"PlayedGlowColor", L"Played Glow Color");
+    for (int i = 0; i < 2; ++i) {
+        caption(m_glow_range_labels[i], AIMPUI_LABEL_PROPID_TEXT, L"GlowRange", L"Glow Range");
+        caption(m_glow_colors[i].edit, AIMPUI_EDIT_PROPID_TEXTHINT, L"GlowFollowColor", L"Follow Text");
+    }
+
+    caption(m_glyph_reveal_label, AIMPUI_LABEL_PROPID_TEXT, L"GlyphRevealStyle", L"Word Highlight Style");
+    const auto localize_combo = [&](IAIMPUIWinControl* control, const auto& items, int fallback) {
+        if (!control) return;
+        auto* combo = static_cast<IAIMPUIBaseComboBox*>(control);
+        int selected = fallback;
+        combo->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &selected);
+        combo->Clear();
+        for (const auto& item : items) {
+            IAIMPString* label = S(Tr(item[0], item[1]).c_str());
+            combo->Add(label, 0);
+            label->Release();
+        }
+        if (selected < 0 || selected >= static_cast<int>(std::size(items))) selected = fallback;
+        combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, selected);
+    };
+
+    const wchar_t* modes[][2] = {
+        {L"ModeGentleRise", L"Gentle Rise"},
+        {L"ModeCrossfade", L"Crossfade"},
+        {L"ModeLineRelay", L"Two-Line Relay"},
+        {L"ModeSoftZoom", L"Soft Zoom"},
+        {L"ModeInstant", L"Instant Switch"},
+        {L"ModeDreamy", L"Dreamy Glow"},
+    };
+    static_assert(std::size(modes) == kLyricDisplayModeCount);
+    localize_combo(m_display_mode, modes,
+                   static_cast<int>(LyricDisplayMode::Crossfade) - kFirstLyricDisplayMode);
+
+    const wchar_t* styles[][2] = {
+        {L"RevealLeftToRight", L"Left-to-Right"},
+        {L"RevealSoftEdge", L"Soft Edge"},
+        {L"RevealDiagonal", L"Diagonal"},
+        {L"RevealBottomUp", L"Bottom-Up"},
+        {L"RevealInkSpread", L"Ink Spread"},
+        {L"RevealLightSweep", L"Light Sweep"},
+        {L"RevealFade", L"Whole-Glyph Fade"},
+    };
+    static_assert(std::size(styles) == static_cast<size_t>(GlyphRevealStyle::Count));
+    localize_combo(m_glyph_reveal, styles, 0);
+}
+
+void OptionsFrame::UpdateEffectsEnabled() {
+    int state = 0;
+    const bool enabled = m_highlight && SUCCEEDED(m_highlight->GetValueAsInt32(
+        AIMPUI_CHECKBOX_PROPID_STATE, &state)) && state == AIMPUI_CHECKSTATE_CHECKED;
+    if (m_glyph_reveal) m_glyph_reveal->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, enabled);
+    if (m_glyph_reveal_label)
+        m_glyph_reveal_label->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, enabled);
+    state = AIMPUI_CHECKSTATE_UNCHECKED;
+    const bool glow_enabled = m_glow && SUCCEEDED(m_glow->GetValueAsInt32(
+        AIMPUI_CHECKBOX_PROPID_STATE, &state)) && state == AIMPUI_CHECKSTATE_CHECKED;
+    for (int i = 0; i < 2; ++i) {
+        IAIMPUIWinControl* controls[] = {m_glow_colors[i].label, m_glow_colors[i].edit,
+            m_glow_range_labels[i], m_glow_ranges[i]};
+        for (auto* control : controls)
+            if (control) control->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, glow_enabled);
+    }
+}
+
 void OptionsFrame::ApplyLocalization() {
     auto set_caption = [&](IAIMPUIWinControl* ctl, int prop,
                            const wchar_t* key, const wchar_t* fb) {
@@ -469,6 +611,7 @@ void OptionsFrame::ApplyLocalization() {
                 L"TabWindow", L"Window");
     set_caption(m_tab_styles, AIMPUI_TABSHEET_PROPID_CAPTION,
                 L"TabStyles", L"Styles");
+    LocalizeEffects();
     set_caption(m_tab_about, AIMPUI_TABSHEET_PROPID_CAPTION,
                 L"TabAbout", L"About");
     set_caption(m_gb_font,  AIMPUI_GROUPBOX_PROPID_CAPTION, L"GroupFont",    L"Font");
@@ -483,31 +626,26 @@ void OptionsFrame::ApplyLocalization() {
                 L"GroupInstructions", L"Instructions");
     if (m_lbl_size) m_lbl_size->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
         S(Tr(L"SizeLabel", L"Size").c_str()));
-    if (m_lbl_lines) m_lbl_lines->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
-        S(Tr(L"LinesLabel", L"Lines").c_str()));
     if (m_lbl_opacity) m_lbl_opacity->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
-        S(Tr(L"OpacityLabel", L"Opacity").c_str()));
+        S(Tr(L"OpacityLabel", L"Base Opacity").c_str()));
     if (m_lbl_opacity_next) m_lbl_opacity_next->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
-        S(Tr(L"OpacityNextLabel", L"Second Line Opacity").c_str()));
+        S(Tr(L"OpacityNextLabel", L"Played Opacity").c_str()));
     set_caption(m_pin,      AIMPUI_CHECKBOX_PROPID_CAPTION, L"AlwaysOnTop",  L"Always on Top");
     set_caption(m_lock,     AIMPUI_CHECKBOX_PROPID_CAPTION, L"LockPosition", L"Lock Position");
     set_caption(m_show_trans, AIMPUI_CHECKBOX_PROPID_CAPTION, L"ShowTranslation", L"Show Translation");
-    set_caption(m_line_fade, AIMPUI_CHECKBOX_PROPID_CAPTION,
-                L"SmoothTransition", L"Smooth Line Transition");
-    set_caption(m_grad,       AIMPUI_CHECKBOX_PROPID_CAPTION, L"GradientLabel",   L"Gradient");
     set_caption(m_show_background, AIMPUI_CHECKBOX_PROPID_CAPTION,
                 L"ShowBackground", L"Show Background");
-    set_caption(m_btn_background, AIMPUI_BUTTON_PROPID_CAPTION,
-                L"BackgroundColor", L"Background Color");
     if (m_lbl_background_opacity)
         m_lbl_background_opacity->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
             S(Tr(L"BackgroundOpacity", L"Background Opacity").c_str()));
-    set_caption(m_btn_cur,  AIMPUI_BUTTON_PROPID_CAPTION,   L"CurrentColor", L"Current 1");
-    set_caption(m_btn_cur_end,  AIMPUI_BUTTON_PROPID_CAPTION, L"CurrentColorEnd", L"Current 2");
-    set_caption(m_btn_out,  AIMPUI_BUTTON_PROPID_CAPTION,   L"OutlineColor", L"Outline");
-    set_caption(m_btn_next, AIMPUI_BUTTON_PROPID_CAPTION,   L"NextColor",    L"Next 1");
-    set_caption(m_btn_next_end, AIMPUI_BUTTON_PROPID_CAPTION, L"NextColorEnd", L"Next 2");
-    set_caption(m_btn_next_out, AIMPUI_BUTTON_PROPID_CAPTION, L"NextOutlineColor", L"Next Outline");
+    const wchar_t* color_labels[] = { L"Base Top Color", L"Base Bottom Color", L"Base Outline",
+                                      L"Played Top Color", L"Played Bottom Color", L"Played Outline" };
+    const wchar_t* color_keys[] = { L"UnplayedColor1", L"UnplayedColor2", L"UnplayedOutline",
+                                    L"PlayedColor1", L"PlayedColor2", L"PlayedOutline" };
+    for (int i = 0; i < 6; ++i)
+        set_caption(m_lyric_colors[i].label, AIMPUI_LABEL_PROPID_TEXT, color_keys[i], color_labels[i]);
+    for (auto* label : m_gradient_labels)
+        set_caption(label, AIMPUI_LABEL_PROPID_TEXT, L"GlyphMidpoint", L"Midpoint (%)");
     if (m_lbl_about) {
         std::wstring about = Tr(
             L"AboutDescription",
@@ -519,8 +657,8 @@ void OptionsFrame::ApplyLocalization() {
             L"AboutHotkey",
             L"Press Ctrl+D to show or hide desktop lyrics.");
         about += L"\r\n" + Tr(
-            L"AboutUnlock",
-            L"When locked, hover over the lyrics window and click the unlock button that appears.");
+            L"AboutLockSettings",
+            L"To lock or unlock the lyrics window, change Lock Position in the Window tab.");
         m_lbl_about->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
                                       S(about.c_str()));
     }
@@ -529,35 +667,17 @@ void OptionsFrame::ApplyLocalization() {
     if (m_lbl_issue) m_lbl_issue->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
         S(Tr(L"LinkIssue", L"Issue Report").c_str()));
 
-    // Combo box items
-    if (m_lines) {
-        auto* cb = (IAIMPUIBaseComboBox*)m_lines;
-        int idx = 0;
-        m_lines->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &idx);
-        cb->Clear();
-        IAIMPString* l1 = S(Tr(L"Lines1", L"1 Line").c_str()); cb->Add(l1, 0); l1->Release();
-        IAIMPString* l2 = S(Tr(L"Lines2", L"2 Lines").c_str()); cb->Add(l2, 0); l2->Release();
-        if (idx < 0 || idx > 1) idx = 0;
-        cb->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, idx);
-    }
     RebuildSchemeItems();
     UpdateFontCaption();
 }
 
-// Shows "FontName, Size, Style" on the font button (e.g. "Microsoft YaHei, 32, Regular").
 void OptionsFrame::UpdateFontCaption() {
     if (!m_btn_font) return;
-    int size = 32;   // fallback if the spin is unavailable
-    if (m_font_sz) {
-        int v = 0;
-        if (SUCCEEDED(m_font_sz->GetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, &v)) && v >= 8 && v <= 72)
-            size = v;
+    IAIMPString* text = S(m_font_name.c_str());
+    if (text) {
+        m_btn_font->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, text);
+        text->Release();
     }
-    std::wstring style = m_font_weight >= DWRITE_FONT_WEIGHT_BOLD
-        ? Tr(L"Bold", L"Bold") : Tr(L"Regular", L"Regular");
-    wchar_t buf[160];
-    swprintf(buf, 160, L"%s, %d, %s", m_font_name.c_str(), size, style.c_str());
-    m_btn_font->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, S(buf));
 }
 
 // ---- IAIMPOptionsDialogFrame ------------------------------------------------
@@ -617,6 +737,17 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     m_page_control->SetValueAsObject(AIMPUI_PAGECONTROL_PROPID_ACTIVE,
                                      m_tab_window);
 
+    IAIMPString* styles_scroll_id = S(L"styles_scroll");
+    hr = m_ui_svc->CreateControl(m_form, m_tab_styles, styles_scroll_id, nullptr,
+                                IID_IAIMPUIScrollBox, (void**)&m_styles_scroll);
+    styles_scroll_id->Release();
+    if (FAILED(hr) || !m_styles_scroll) {
+        DestroyFrame();
+        return nullptr;
+    }
+    m_styles_scroll->SetValueAsInt32(AIMPUI_SCROLLBOX_PROPID_BORDERS, 0);
+    fill_ctl(m_styles_scroll);
+
     // Let AIMP handle layout with ualTop and default margins
     auto add_gb = [&](IAIMPUIWinControl* parent_ctl, const wchar_t* key,
                       const wchar_t* fb,
@@ -665,24 +796,39 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     };
 
     // ---- Font Group ----
-    auto* gb_font = add_gb(m_tab_styles, L"GroupFont", L"Font", &m_gb_font);
+    auto* gb_font = add_gb(m_styles_scroll, L"GroupFont", L"Font", &m_gb_font);
     if (gb_font) {
-        // One button showing "FontName, Size, Style"; click opens the font dialog.
-        m_ui_svc->CreateControl(m_form, gb_font, S(L"font_btn"),
-            static_cast<IAIMPUIChangeEvents*>(&m_evt_font_btn), IID_IAIMPUIButton, (void**)&m_btn_font);
-        if (m_btn_font) top_ctl(m_btn_font, 340, 24);
+        // The button shows the selected family name.
+        IAIMPUIWinControl* font_row = nullptr;
+        if (add_row(gb_font, L"font_picker_row", 28, 0, &font_row)) {
+            IAIMPString* id = S(L"font_btn");
+            m_ui_svc->CreateControl(m_form, font_row, id, &m_evt_font_btn,
+                                    IID_IAIMPUIButton, (void**)&m_btn_font);
+            id->Release();
+            if (m_btn_font) left_ctl(m_btn_font, 200, 28);
+            font_row->Release();
+        }
         m_evt_font_btn.cb = [this](IUnknown*) {
             HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
             if (!h) return;
-            float norm = 32.0f;
+            int preview_size = 32;
             if (m_font_sz) {
                 int v = 0;
                 if (SUCCEEDED(m_font_sz->GetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, &v)) && v >= 8 && v <= 72)
-                    norm = (float)v;
+                    preview_size = v;
             }
-            if (pick_font_dlg(h, m_font_name, m_font_weight, norm)) {
-                m_pick_font = true;
-                if (m_font_sz) m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, (int)(norm + 0.5f));
+            FontChoice choice{m_font_name, m_font_weight, m_font_style, m_font_face_label};
+            const FontDialogText text{
+                Tr(L"GroupFont", L"Font"), Tr(L"FontPreview", L"Sample lyrics"),
+                Tr(L"Regular", L"Regular"), Tr(L"Bold", L"Bold"),
+                Tr(L"FontItalic", L"Italic"), Tr(L"FontBoldItalic", L"Bold Italic"),
+                Tr(L"FontAccept", L"OK"), Tr(L"FontCancel", L"Cancel"),
+            };
+            if (ShowFontDialog(h, choice, preview_size, text)) {
+                m_font_name = std::move(choice.name);
+                m_font_weight = choice.weight;
+                m_font_style = choice.style;
+                m_font_face_label = std::move(choice.face_label);
                 UpdateFontCaption();
                 NotifyChanged();
             }
@@ -704,10 +850,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
                 m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MAXVALUE, 72);
                 m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_INCREMENT, 2);
             }
-            m_evt_font.cb = [this](IUnknown*) {
-                UpdateFontCaption();
-                NotifyChanged();
-            };
+            m_evt_font.cb = [this](IUnknown*) { NotifyChanged(); };
         }
     }
 
@@ -716,22 +859,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
                            &m_gb_disp);
     if (gb_disp) {
         // "Lines" label on the left, combo right-aligned on the same row.
-        auto* row_lines = add_row(gb_disp, L"row_lines", 24, 0, &m_row_lines);
-        if (row_lines) {
-            add_label(row_lines, L"lines_lbl", 44, 20, &m_lbl_lines);
-            m_ui_svc->CreateControl(m_form, row_lines, S(L"lines"),
-                static_cast<IAIMPUIChangeEvents*>(&m_evt_lines), IID_IAIMPUIComboBox, (void**)&m_lines);
-            if (m_lines) {
-                right_ctl(m_lines, 90, 24);
-                auto* cb = (IAIMPUIBaseComboBox*)m_lines;
-                cb->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
-                IAIMPString* l1 = S(L"1 Line"); cb->Add(l1, 0); l1->Release();
-                IAIMPString* l2 = S(L"2 Lines"); cb->Add(l2, 0); l2->Release();
-            }
-            m_evt_lines.cb = [this](IUnknown*) { NotifyChanged(); };
-        }
-
-        // "Opacity" label + expanding slider + live percentage label on one row
         auto* row_opacity = add_row(gb_disp, L"row_opacity", 24, 10, &m_row_opacity);
         if (row_opacity) {
             add_label(row_opacity, L"opacity_lbl", 130, 20, &m_lbl_opacity);
@@ -751,7 +878,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             };
         }
 
-        // "Second Line Opacity": independent slider for the next line's alpha.
+        // Played-text opacity.
         auto* row_opacity_next = add_row(gb_disp, L"row_opacity_next", 24, 10, &m_row_opacity_next);
         if (row_opacity_next) {
             add_label(row_opacity_next, L"opacity_next_lbl", 130, 20, &m_lbl_opacity_next);
@@ -782,11 +909,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             if (m_show_trans) left_ctl(m_show_trans, 150, 20, 0, 2);
             m_evt_show_trans.cb = [this](IUnknown*) { NotifyChanged(); };
 
-            m_ui_svc->CreateControl(m_form, row_checks, S(L"line_fade"),
-                static_cast<IAIMPUIChangeEvents*>(&m_evt_line_fade),
-                IID_IAIMPUICheckBox, (void**)&m_line_fade);
-            if (m_line_fade) left_ctl(m_line_fade, 174, 20, 16, 2);
-            m_evt_line_fade.cb = [this](IUnknown*) { NotifyChanged(); };
         }
 
     }
@@ -805,22 +927,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             if (m_show_background) left_ctl(m_show_background, 150, 20, 0, 2);
             m_evt_show_background.cb = [this](IUnknown*) { NotifyChanged(); };
 
-            m_ui_svc->CreateControl(m_form, row_background, S(L"background_color"),
-                static_cast<IAIMPUIChangeEvents*>(&m_evt_background_color),
-                IID_IAIMPUIButton, (void**)&m_btn_background);
-            if (m_btn_background) left_ctl(m_btn_background, 140, 24, 16, 1);
-            m_ui_svc->CreateControl(m_form, row_background, S(L"swatch_background"),
-                                    nullptr, IID_IAIMPUIImage,
-                                    (void**)&m_sw_background);
-            if (m_sw_background) left_ctl(m_sw_background, 26, 22, 4, 2);
-            m_evt_background_color.cb = [this](IUnknown*) {
-                HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-                if (h && pick_color_dlg(h, m_color_background)) {
-                    m_pick_background = true;
-                    SetSwatch(m_sw_background, m_color_background);
-                    NotifyChanged();
-                }
-            };
+            CreateColorInput(row_background, L"background_color", m_background_color, false, 108, 16);
         }
 
         // Independent 0-100% background alpha.
@@ -877,10 +984,8 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         }
     }
 
-    // ---- Styles Group: two rows of three (color 1 / color 2 / outline) ----
-    // Row 1 = current line, row 2 = next line. Each row is 3 groups of 104px
-    // (74 button + 4 gap + 26 swatch) plus two 14px gaps = 340px.
-    auto* gb_color = add_gb(m_tab_styles, L"GroupLyricColors", L"Lyric Colors",
+    // ---- Lyric colors: unplayed and played RGB palettes ----
+    auto* gb_color = add_gb(m_styles_scroll, L"GroupLyricColors", L"Lyric Colors",
                             &m_gb_color);
     if (gb_color) {
         // Preset color scheme combo on the top row of the colors section.
@@ -898,104 +1003,129 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             m_evt_scheme.cb = [this](IUnknown*) { OnSchemeChanged(); };
         }
 
-        auto add_color = [&](IAIMPUIWinControl* row,
-                             const wchar_t* btn_name, const wchar_t* sw_name,
-                             bool first, ChangeEvents& evt,
-                             IAIMPUIWinControl** btn_out, IAIMPUIControl** sw_out) {
+        m_evt_gradient_midpoint.cb = [this](IUnknown*) { NotifyChanged(); };
+        auto add_color_row = [&](const wchar_t* name, int first, IAIMPUIWinControl** out) {
+            auto* row = add_row(gb_color, name, 49, 6, out, 442);
             if (!row) return;
-            m_ui_svc->CreateControl(m_form, row, S(btn_name),
-                static_cast<IAIMPUIChangeEvents*>(&evt), IID_IAIMPUIButton, (void**)btn_out);
-            if (*btn_out) left_ctl(*btn_out, 74, 24, first ? 0 : 14, 1);
-            m_ui_svc->CreateControl(m_form, row, S(sw_name), nullptr,
-                                    IID_IAIMPUIImage, (void**)sw_out);
-            if (*sw_out) left_ctl(*sw_out, 26, 22, 4, 2);
-        };
+            const wchar_t* ids[] = { L"unplayed_1", L"unplayed_2", L"unplayed_outline",
+                                     L"played_1", L"played_2", L"played_outline" };
+            for (int i = first; i < first + 3; ++i) {
+                auto& input = m_lyric_colors[i];
+                IAIMPString* id = S(ids[i]);
+                IAIMPUIWinControl* column = nullptr;
+                m_ui_svc->CreateControl(m_form, row, id, nullptr,
+                                        IID_IAIMPUIPanel, (void**)&column);
+                id->Release();
+                if (!column) continue;
+                column->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, 0);
+                left_ctl(column, 108, 49, i == first ? 0 : 6);
 
-        // Row 1: current line color 1, color 2 (gradient end), outline.
-        auto* row_colors = add_row(gb_color, L"row_colors", 26, 10, &m_row_colors);
-        add_color(row_colors, L"color_cur", L"swatch_cur", true,
-                  m_evt_color_cur, &m_btn_cur, &m_sw_cur);
-        m_evt_color_cur.cb = [this](IUnknown*) {
-            HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-            if (h && pick_color_dlg(h, m_color_cur)) {
-                m_pick_cur = true;
-                MarkCustomScheme();
-                SetSwatch(m_sw_cur, m_color_cur);
-                NotifyChanged();
+                IAIMPString* label_id = S((std::wstring(ids[i]) + L"_label").c_str());
+                m_ui_svc->CreateControl(m_form, column, label_id, nullptr,
+                                        IID_IAIMPUILabel, (void**)&input.label);
+                label_id->Release();
+                if (input.label) top_ctl(input.label, 108, 20);
+
+                IAIMPUIWinControl* rgb_row = nullptr;
+                if (add_row(column, (std::wstring(ids[i]) + L"_color_row").c_str(), 26, 2, &rgb_row)) {
+                    CreateColorInput(rgb_row, ids[i], input, true, 108);
+                    rgb_row->Release();
+                }
+                column->Release();
             }
-        };
+            const int index = first / 3;
+            IAIMPUIWinControl* column = nullptr;
+            const auto id = std::wstring(name) + L"_midpoint";
+            IAIMPString* column_id = S(id.c_str());
+            m_ui_svc->CreateControl(m_form, row, column_id, nullptr,
+                                    IID_IAIMPUIPanel, (void**)&column);
+            column_id->Release();
+            if (!column) return;
+            column->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, 0);
+            left_ctl(column, 100, 49, 6);
 
-        add_color(row_colors, L"color_cur_end", L"swatch_cur_end", false,
-                  m_evt_color_cur_end, &m_btn_cur_end, &m_sw_cur_end);
-        m_evt_color_cur_end.cb = [this](IUnknown*) {
-            HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-            if (h && pick_color_dlg(h, m_color_cur_end)) {
-                m_pick_cur_end = true;
-                MarkCustomScheme();
-                SetSwatch(m_sw_cur_end, m_color_cur_end);
-                NotifyChanged();
+            IAIMPString* label_id = S((id + L"_label").c_str());
+            m_ui_svc->CreateControl(m_form, column, label_id, nullptr,
+                                    IID_IAIMPUILabel, (void**)&m_gradient_labels[index]);
+            label_id->Release();
+            if (m_gradient_labels[index]) top_ctl(m_gradient_labels[index], 100, 20);
+
+            IAIMPString* edit_id = S((id + L"_value").c_str());
+            m_ui_svc->CreateControl(m_form, column, edit_id, &m_evt_gradient_midpoint,
+                                    IID_IAIMPUISpinEdit, (void**)&m_gradient_midpoints[index]);
+            edit_id->Release();
+            if (auto* edit = m_gradient_midpoints[index]) {
+                top_ctl(edit, 100, 24, 3);
+                edit->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MINVALUE, 1);
+                edit->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MAXVALUE, 99);
+                edit->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_INCREMENT, 1);
             }
+            column->Release();
         };
+        add_color_row(L"unplayed_colors", 0, &m_row_colors);
+        add_color_row(L"played_colors", 3, &m_row_colors_end);
+    }
 
-        add_color(row_colors, L"color_out", L"swatch_out", false,
-                  m_evt_color_out, &m_btn_out, &m_sw_out);
-        m_evt_color_out.cb = [this](IUnknown*) {
-            HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-            if (h && pick_color_dlg(h, m_color_out)) {
-                m_pick_out = true;
-                MarkCustomScheme();
-                SetSwatch(m_sw_out, m_color_out);
-                NotifyChanged();
+    // ---- Styles tab: lyric display ----
+    m_evt_effects.cb = [this](IUnknown*) {
+        UpdateEffectsEnabled();
+        NotifyChanged();
+    };
+    auto add_effect_control = [&](IAIMPUIWinControl* parent, const wchar_t* name,
+                                  const IID& iid, IAIMPUIWinControl** control) {
+        IAIMPString* id = S(name);
+        m_ui_svc->CreateControl(m_form, parent, id, &m_evt_effects, iid, (void**)control);
+        id->Release();
+    };
+    auto* display = add_gb(m_styles_scroll, L"LyricDisplay", L"Lyric Display",
+                           &m_lyric_display_group);
+    if (display) {
+        IAIMPUIWinControl* mode_row = nullptr;
+        if (add_row(display, L"display_mode_row", 26, 3, &mode_row)) {
+            add_label(mode_row, L"display_mode_label", 130, 22, &m_display_mode_label);
+            add_effect_control(mode_row, L"display_mode", IID_IAIMPUIComboBox, &m_display_mode);
+            if (m_display_mode) {
+                left_ctl(m_display_mode, 200, 24, 8, 1);
+                m_display_mode->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
             }
-        };
+            mode_row->Release();
+        }
 
-        // Row 2: next line color 1, color 2 (gradient end), outline.
-        auto* row_colors_end = add_row(gb_color, L"row_colors_end", 26, 10, &m_row_colors_end);
-        add_color(row_colors_end, L"color_next", L"swatch_next", true,
-                  m_evt_color_next, &m_btn_next, &m_sw_next);
-        m_evt_color_next.cb = [this](IUnknown*) {
-            HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-            if (h && pick_color_dlg(h, m_color_next)) {
-                m_pick_next = true;
-                MarkCustomScheme();
-                SetSwatch(m_sw_next, m_color_next);
-                NotifyChanged();
+        add_effect_control(display, L"highlight_enabled", IID_IAIMPUICheckBox, &m_highlight);
+        if (m_highlight) top_ctl(m_highlight, 300, 22, 3);
+
+        IAIMPUIWinControl* reveal_row = nullptr;
+        if (add_row(display, L"glyph_reveal_row", 26, 3, &reveal_row)) {
+            add_label(reveal_row, L"glyph_reveal_label", 130, 22, &m_glyph_reveal_label);
+            add_effect_control(reveal_row, L"glyph_reveal", IID_IAIMPUIComboBox, &m_glyph_reveal);
+            if (m_glyph_reveal) {
+                left_ctl(m_glyph_reveal, 200, 24, 8, 1);
+                m_glyph_reveal->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
             }
-        };
+            reveal_row->Release();
+        }
 
-        add_color(row_colors_end, L"color_next_end", L"swatch_next_end", false,
-                  m_evt_color_next_end, &m_btn_next_end, &m_sw_next_end);
-        m_evt_color_next_end.cb = [this](IUnknown*) {
-            HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-            if (h && pick_color_dlg(h, m_color_next_end)) {
-                m_pick_next_end = true;
-                MarkCustomScheme();
-                SetSwatch(m_sw_next_end, m_color_next_end);
-                NotifyChanged();
+        add_effect_control(display, L"glow_enabled", IID_IAIMPUICheckBox, &m_glow);
+        if (m_glow) top_ctl(m_glow, 300, 22, 3);
+        const wchar_t* glow_ids[] = {L"base_glow", L"played_glow"};
+        for (int i = 0; i < 2; ++i) {
+            const std::wstring id = glow_ids[i];
+            IAIMPUIWinControl* row = nullptr;
+            if (!add_row(display, (id + L"_row").c_str(), 26, 3, &row, 442)) continue;
+            auto& input = m_glow_colors[i];
+            input.allow_empty = true;
+            add_label(row, (id + L"_label").c_str(), 108, 22, &input.label);
+            CreateColorInput(row, id.c_str(), input, false, 100, 8);
+            add_label(row, (id + L"_range_label").c_str(), 76, 22, &m_glow_range_labels[i]);
+            if (auto* label = m_glow_range_labels[i]) left_ctl(label, 76, 22, 14, 2);
+            add_effect_control(row, (id + L"_range").c_str(), IID_IAIMPUISpinEdit, &m_glow_ranges[i]);
+            if (auto* spin = m_glow_ranges[i]) {
+                left_ctl(spin, 76, 24, 6, 1);
+                spin->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MINVALUE, 0);
+                spin->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MAXVALUE, kMaxGlowRadius);
+                spin->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_INCREMENT, 1);
             }
-        };
-
-        add_color(row_colors_end, L"color_next_out", L"swatch_next_out", false,
-                  m_evt_color_next_out, &m_btn_next_out, &m_sw_next_out);
-        m_evt_color_next_out.cb = [this](IUnknown*) {
-            HWND h = m_form ? ((IAIMPUIWinControl*)m_form)->GetHandle() : nullptr;
-            if (h && pick_color_dlg(h, m_color_next_out)) {
-                m_pick_next_out = true;
-                MarkCustomScheme();
-                SetSwatch(m_sw_next_out, m_color_next_out);
-                NotifyChanged();
-            }
-        };
-
-        // "Gradient" checkbox: linear top->bottom fill per line. Lives in the
-        // Colors group, left-aligned in its own row.
-        auto* row_grad = add_row(gb_color, L"row_grad", 20, 10, &m_row_grad);
-        if (row_grad) {
-            m_ui_svc->CreateControl(m_form, row_grad, S(L"gradient"),
-                static_cast<IAIMPUIChangeEvents*>(&m_evt_grad),
-                IID_IAIMPUICheckBox, (void**)&m_grad);
-            if (m_grad) left_ctl(m_grad, 160, 20);
-            m_evt_grad.cb = [this](IUnknown*) { NotifyChanged(); };
+            row->Release();
         }
     }
 
@@ -1045,41 +1175,35 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         }
     }
 
-    InitControls();
     ApplyLocalization();
+    InitControls();
 
     return ((IAIMPUIWinControl*)m_form)->GetHandle();
 }
 
 void OptionsFrame::DestroyFrame() {
     auto rel = [](IUnknown** p) { if (*p) { (*p)->Release(); *p = nullptr; } };
-    rel((IUnknown**)&m_font_sz); rel((IUnknown**)&m_lines);
+    rel((IUnknown**)&m_font_sz);
     rel((IUnknown**)&m_opacity); rel((IUnknown**)&m_pin); rel((IUnknown**)&m_lock);
-    rel((IUnknown**)&m_show_trans); rel((IUnknown**)&m_line_fade);
-    rel((IUnknown**)&m_grad);
-    rel((IUnknown**)&m_show_background); rel((IUnknown**)&m_btn_background);
+    rel((IUnknown**)&m_show_trans);
+    rel((IUnknown**)&m_show_background);
     rel((IUnknown**)&m_background_opacity);
-    rel((IUnknown**)&m_btn_cur); rel((IUnknown**)&m_btn_next); rel((IUnknown**)&m_btn_out);
-    rel((IUnknown**)&m_btn_cur_end); rel((IUnknown**)&m_btn_next_end);
-    rel((IUnknown**)&m_btn_next_out);
+    for (auto& input : m_lyric_colors) input.ReleaseControls();
+    for (auto& label : m_gradient_labels) rel((IUnknown**)&label);
+    for (auto& edit : m_gradient_midpoints) rel((IUnknown**)&edit);
+    m_background_color.ReleaseControls();
     rel((IUnknown**)&m_btn_font);
     rel((IUnknown**)&m_lbl_size); rel((IUnknown**)&m_row_size);
-    rel((IUnknown**)&m_lbl_lines); rel((IUnknown**)&m_row_lines);
     rel((IUnknown**)&m_lbl_opacity); rel((IUnknown**)&m_lbl_opacity_val); rel((IUnknown**)&m_row_opacity);
     rel((IUnknown**)&m_opacity_next);
     rel((IUnknown**)&m_lbl_opacity_next); rel((IUnknown**)&m_lbl_opacity_next_val); rel((IUnknown**)&m_row_opacity_next);
     rel((IUnknown**)&m_row_colors); rel((IUnknown**)&m_row_colors_end);
-    rel((IUnknown**)&m_row_grad);
     rel((IUnknown**)&m_row_checks);
     rel((IUnknown**)&m_row_window_checks);
     rel((IUnknown**)&m_row_background); rel((IUnknown**)&m_row_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity_val);
     rel((IUnknown**)&m_row_scheme); rel((IUnknown**)&m_combo_scheme);
-    rel((IUnknown**)&m_sw_cur); rel((IUnknown**)&m_sw_next); rel((IUnknown**)&m_sw_out);
-    rel((IUnknown**)&m_sw_cur_end); rel((IUnknown**)&m_sw_next_end);
-    rel((IUnknown**)&m_sw_next_out);
-    rel((IUnknown**)&m_sw_background);
     rel((IUnknown**)&m_gb_font); rel((IUnknown**)&m_gb_disp);
     rel((IUnknown**)&m_gb_color);
     rel((IUnknown**)&m_gb_window);
@@ -1089,6 +1213,17 @@ void OptionsFrame::DestroyFrame() {
     rel((IUnknown**)&m_row_footer);
     rel((IUnknown**)&m_lbl_src); rel((IUnknown**)&m_lbl_issue);
     rel((IUnknown**)&m_tab_window); rel((IUnknown**)&m_tab_styles);
+    rel((IUnknown**)&m_display_mode);
+    rel((IUnknown**)&m_highlight);
+    rel((IUnknown**)&m_glyph_reveal);
+    rel((IUnknown**)&m_glyph_reveal_label);
+    rel((IUnknown**)&m_glow);
+    for (auto& input : m_glow_colors) input.ReleaseControls();
+    for (auto*& control : m_glow_range_labels) rel((IUnknown**)&control);
+    for (auto*& control : m_glow_ranges) rel((IUnknown**)&control);
+    rel((IUnknown**)&m_display_mode_label);
+    rel((IUnknown**)&m_lyric_display_group);
+    rel((IUnknown**)&m_styles_scroll);
     rel((IUnknown**)&m_tab_about); rel((IUnknown**)&m_page_control);
     if (m_form) { static_cast<IUnknown*>(m_form)->Release(); m_form = nullptr; }
     rel((IUnknown**)&m_ui_svc);
@@ -1116,7 +1251,6 @@ void OptionsFrame::Notification(int ID) {
 
     case AIMP_SERVICE_OPTIONSDIALOG_NOTIFICATION_RESET: {
         if (m_font_sz) m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, 32);
-        if (m_lines) m_lines->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, 1);
         if (m_opacity) m_opacity->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, 100);
         UpdateOpacityLabel();
         if (m_opacity_next) m_opacity_next->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, 100);
@@ -1127,29 +1261,22 @@ void OptionsFrame::Notification(int ID) {
             AIMPUI_SLIDER_PROPID_VALUE, 45);
         UpdateBackgroundOpacityLabel();
         if (m_show_trans) m_show_trans->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
-        if (m_line_fade) m_line_fade->SetValueAsInt32(
-            AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
-        if (m_grad) m_grad->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
         if (m_pin) m_pin->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
         if (m_lock) m_lock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_UNCHECKED);
-        m_pick_cur = m_pick_next = m_pick_cur_end = m_pick_next_end =
-            m_pick_out = m_pick_next_out = m_pick_font = false;
-        m_pick_background = true;
-        m_color_cur  = {0, 1, 1, 1};
-        m_color_next = {0.5019608f, 1, 1, 1};
-        m_color_cur_end  = {1, 0.5019608f, 0.7529412f, 1};
-        m_color_next_end = {1, 0.6588235f, 0.8274510f, 1};
-        m_color_out  = {0, 0, 0, 0.75f};
-        m_color_next_out = {0, 0, 0, 0.75f};
-        m_color_background = {0, 0, 0, 0.45f};
+        SetLyricColors(LyricTheme{});
+        SetGradientMidpoints(LyricTheme{});
+        m_background_color.color = LyricTheme{}.background;
+        RefreshColorInput(m_background_color);
         m_font_name  = L"\u5FAE\u8F6F\u96C5\u9ED1";
         m_font_weight = DWRITE_FONT_WEIGHT_REGULAR;
+        m_font_style = DWRITE_FONT_STYLE_NORMAL;
+        m_font_face_label.clear();
+        InitEffects(LyricTheme{});
         m_scheme_index = kLyricCustomIndex;
         if (m_combo_scheme)
             m_combo_scheme->SetValueAsInt32(
                 AIMPUI_COMBOBOX_PROPID_ITEMINDEX, kLyricCustomIndex);
         UpdateFontCaption();
-        RefreshColorSwatches();
         NotifyChanged();
         break;
     }

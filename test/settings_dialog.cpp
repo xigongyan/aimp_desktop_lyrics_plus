@@ -1,5 +1,6 @@
 #include "settings_dialog.h"
 #include "lyrics_window.h"
+#include "font_dialog.h"
 
 #include <commctrl.h>
 #pragma comment(lib, "comctl32.lib")
@@ -7,7 +8,6 @@
 // Control IDs
 #define IDC_FONT_SZ      101
 #define IDC_FONT_INFO    102
-#define IDC_LINES        103
 #define IDC_OPACITY      104
 #define IDC_OPACITY_NEXT 110
 #define IDC_COLOR_CUR    105
@@ -16,7 +16,6 @@
 #define IDC_PN           108   // "pin" - can't use IDC_PIN (conflicts with winuser.h)
 #define IDC_LOCK         109
 #define IDC_SHOW_TRANS   111
-#define IDC_GRADIENT     112
 #define IDC_COLOR_CUR_END    113
 #define IDC_COLOR_NEXT_END   114
 #define IDC_COLOR_NEXT_OUT   115
@@ -41,8 +40,9 @@ static D2D1_COLOR_F  g_col_next_end = {1, 0.6588235f, 0.8274510f, 1}; // FFA8D3
 static D2D1_COLOR_F  g_col_out  = {0, 0, 0, 0.75f};
 static D2D1_COLOR_F  g_col_next_out = {0, 0, 0, 0.75f};
 static std::wstring  g_font_name = L"\u5FAE\u8F6F\u96C5\u9ED1"; // Microsoft YaHei
+static DWRITE_FONT_STYLE g_font_style = DWRITE_FONT_STYLE_NORMAL;
 static DWRITE_FONT_WEIGHT g_font_weight = DWRITE_FONT_WEIGHT_REGULAR;
-static float g_font_sz_norm = 32.0f;   // prefill size for the font dialog
+static std::wstring g_font_face_label;
 
 static HWND ctl(HWND parent, const wchar_t* cls, const wchar_t* title,
                 DWORD style, int x, int y, int w, int h, int id = -1) {
@@ -70,13 +70,8 @@ static void set_int(HWND dlg, int id, int val) {
     SetDlgItemTextW(dlg, id, buf);
 }
 
-// Shows "FontName, Size, Style" (e.g. "Microsoft YaHei, 32, Regular").
 static void UpdateFontInfo(HWND dlg) {
-    int size = get_int(dlg, IDC_FONT_SZ);
-    const wchar_t* style = g_font_weight >= DWRITE_FONT_WEIGHT_BOLD ? L"Bold" : L"Regular";
-    wchar_t buf[160];
-    swprintf(buf, 160, L"%s, %d, %s", g_font_name.c_str(), size, style);
-    SetDlgItemTextW(dlg, IDC_FONT_INFO, buf);
+    SetDlgItemTextW(dlg, IDC_FONT_INFO, g_font_name.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -94,8 +89,6 @@ static void Apply(HWND dlg) {
         t.font_size_current = (float)sz * 1.2f;
         t.font_size_normal  = (float)sz;
     }
-    int sel = (int)SendDlgItemMessageW(dlg, IDC_LINES, CB_GETCURSEL, 0, 0);
-    t.visible_lines = sel + 1;
 
     if (g_pick_cur)  t.text_current = g_col_cur;
     if (g_pick_next) t.text_next    = g_col_next;
@@ -103,10 +96,11 @@ static void Apply(HWND dlg) {
     if (g_pick_next_end) t.text_next_end    = g_col_next_end;
     if (g_pick_out)  t.outline      = g_col_out;
     if (g_pick_next_out) t.outline_next = g_col_next_out;
-    t.gradient_enabled = is_chk(dlg, IDC_GRADIENT);
     if (g_pick_font) {
         t.font_name   = g_font_name;
         t.font_weight = g_font_weight;
+        t.font_style = g_font_style;
+        t.font_face_label = g_font_face_label;
     }
     // Opacity is applied last so a picked color never freezes the alpha.
     int opacity = (int)SendDlgItemMessageW(dlg, IDC_OPACITY, TBM_GETPOS, 0, 0);
@@ -164,30 +158,14 @@ static void PickColor(HWND dlg, int id, int which) {
 }
 
 static void ChooseFontDialog(HWND dlg) {
-    LOGFONTW lf = {};
-    wcscpy_s(lf.lfFaceName, g_font_name.c_str());
-    lf.lfWeight = g_font_weight;
-    HDC screen = GetDC(nullptr);
-    int dpi = GetDeviceCaps(screen, LOGPIXELSY);
-    ReleaseDC(nullptr, screen);
-    // Theme sizes are logical DIPs rendered at size*dpi/96; prefill with the
-    // NORMAL size so the dialog matches the size field on any DPI.
-    g_font_sz_norm = (float)get_int(dlg, IDC_FONT_SZ);
-    lf.lfHeight = -MulDiv((int)(g_font_sz_norm + 0.5f), dpi, 96);
-
-    CHOOSEFONTW cf = {};
-    cf.lStructSize = sizeof(cf);
-    cf.hwndOwner   = dlg;
-    cf.lpLogFont   = &lf;
-    cf.Flags       = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
-
-    if (ChooseFontW(&cf)) {
-        g_font_name   = lf.lfFaceName;
-        g_font_weight = (DWRITE_FONT_WEIGHT)lf.lfWeight;
-        float px = (float)std::abs(lf.lfHeight);
-        g_font_sz_norm = px * 96.0f / dpi;
+    FontChoice choice{g_font_name, g_font_weight, g_font_style, g_font_face_label};
+    const int size = get_int(dlg, IDC_FONT_SZ);
+    if (ShowFontDialog(dlg, choice, size >= 8 && size <= 72 ? size : 32)) {
+        g_font_name = std::move(choice.name);
+        g_font_weight = choice.weight;
+        g_font_style = choice.style;
+        g_font_face_label = std::move(choice.face_label);
         g_pick_font = true;
-        set_int(dlg, IDC_FONT_SZ, (int)(g_font_sz_norm + 0.5f));
         UpdateFontInfo(dlg);
     }
 }
@@ -216,23 +194,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // === Display section ===
         ctl(hwnd, L"STATIC", L"Display", -1, SS_LEFT | SS_CENTERIMAGE, 16, y, 280, 22);
         y += 24;
-        ctl(hwnd, L"STATIC", L"Lines", -1, SS_CENTERIMAGE, 16, y, 30, 22);
-        HWND cb = ctl(hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
-                       50, y, 70, 20, IDC_LINES);
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)L"1 Line");
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)L"2 Lines");
-
-        ctl(hwnd, L"STATIC", L"Opacity", -1, SS_CENTERIMAGE, 140, y, 45, 22);
-        ctl(hwnd, L"msctls_trackbar32", L"", WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
-            190, y, 100, 22, IDC_OPACITY);
-        y += dy;
         ctl(hwnd, L"STATIC", L"Second Line Opacity", -1, SS_CENTERIMAGE, 16, y, 135, 22);
         ctl(hwnd, L"msctls_trackbar32", L"", WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
             190, y, 100, 22, IDC_OPACITY_NEXT);
         y += dy;
         ctl(hwnd, L"BUTTON", L"Show Translation", BS_AUTOCHECKBOX, 16, y, 150, 20, IDC_SHOW_TRANS);
-        y += dy;
-        ctl(hwnd, L"BUTTON", L"Gradient", BS_AUTOCHECKBOX, 16, y, 150, 20, IDC_GRADIENT);
         y += dy;
 
         // === Colors section (row 1: current line, row 2: next line) ===
@@ -264,7 +230,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Init controls from current theme
         const auto& t = s_lyrics->GetTheme();
         set_int(hwnd, IDC_FONT_SZ, (int)t.font_size_normal);
-        SendMessageW(cb, CB_SETCURSEL, t.visible_lines - 1, 0);
         SendDlgItemMessageW(hwnd, IDC_OPACITY, TBM_SETRANGE, TRUE, MAKELONG(10, 100));
         SendDlgItemMessageW(hwnd, IDC_OPACITY, TBM_SETPOS, TRUE, (LPARAM)(int)(t.text_current.a * 100));
         SendDlgItemMessageW(hwnd, IDC_OPACITY_NEXT, TBM_SETRANGE, TRUE, MAKELONG(10, 100));
@@ -272,7 +237,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         set_chk(hwnd, IDC_PN, s_lyrics->IsPinned());
         set_chk(hwnd, IDC_LOCK, s_lyrics->IsLocked());
         set_chk(hwnd, IDC_SHOW_TRANS, s_lyrics->IsShowTranslation());
-        set_chk(hwnd, IDC_GRADIENT, t.gradient_enabled);
 
         // Reset pending picks for a fresh dialog session
         g_pick_cur = g_pick_next = g_pick_cur_end = g_pick_next_end =
@@ -285,7 +249,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_col_next_out = t.outline_next;
         g_font_name  = t.font_name;
         g_font_weight = t.font_weight;
-        g_font_sz_norm = t.font_size_normal;
+        g_font_style = t.font_style;
+        g_font_face_label = t.font_face_label;
         UpdateFontInfo(hwnd);
 
         wchar_t buf[32];
@@ -315,7 +280,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case IDC_COLOR_NEXT_OUT: PickColor(hwnd, IDC_COLOR_NEXT_OUT, 5); break;
         case IDC_FONT_BTN:     ChooseFontDialog(hwnd); break;
         case IDC_FONT_SZ:   if (HIWORD(wp) == EN_CHANGE) UpdateFontInfo(hwnd); break;
-        case IDC_LINES:
         case IDC_PN:
         case IDC_LOCK:
         case IDC_SHOW_TRANS:

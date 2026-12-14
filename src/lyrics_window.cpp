@@ -4,14 +4,31 @@
 #include <cmath>
 #include <d2d1effects.h>
 #include <dxgi.h>
+#include <mmsystem.h>
+#include <limits>
 #include <winternl.h>
 #include <vector>
 #include <windowsx.h>
+#include <wrl/client.h>
 
 #pragma comment(lib, "msimg32.lib")   // AlphaBlend
 #pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "winmm.lib")
 
 namespace {
+
+using AnimationClock = std::chrono::steady_clock;
+constexpr auto kAnimationFramePeriod = std::chrono::nanoseconds(1'000'000'000 / 60);
+constexpr UINT kAnimationFrameMessage = WM_APP + 1;
+
+ULONGLONG AnimationTimeMs() {
+    return static_cast<ULONGLONG>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        AnimationClock::now().time_since_epoch()).count());
+}
+
+void CALLBACK PostAnimationFrame(UINT timer, UINT, DWORD_PTR window, DWORD_PTR, DWORD_PTR) {
+    PostMessageW(reinterpret_cast<HWND>(window), kAnimationFrameMessage, timer, 0);
+}
 
 bool IsWindows7Runtime() {
     using RtlGetVersionProc = LONG(WINAPI*)(PRTL_OSVERSIONINFOW);
@@ -35,18 +52,34 @@ bool IsWindows7Runtime() {
     return false;
 }
 
-// DirectWrite owns text shaping and fallback selection.  This renderer turns
-// every shaped glyph run into a true vector path, then strokes the path once
-// and fills it once.  Unlike the old eight shifted DrawText passes, outline
-// opacity is therefore applied exactly once and remains synchronized with the
-// gradient foreground during a line crossfade.
+struct HighlightSpan {
+    float left;
+    float right;
+};
+
+struct GlyphGlow {
+    std::optional<D2D1_COLOR_F> color;
+    float radius;
+};
+
+// Clip the original glyph geometry at the color boundary so DirectWrite
+// shapes the text once and a moving edge can pass through a single glyph.
 class GlyphGeometryRenderer final : public IDWriteTextRenderer {
 public:
     GlyphGeometryRenderer(ID2D1Factory* factory, ID2D1RenderTarget* target,
-                          ID2D1Brush* outline, ID2D1Brush* fill,
-                          float stroke_width)
+                          ID2D1SolidColorBrush* outline, ID2D1Brush* fill,
+                          float stroke_width, ID2D1StrokeStyle* stroke_style,
+                          ID2D1Brush* highlight, const std::vector<HighlightSpan>& played,
+                          ID2D1LinearGradientBrush* fill_gradient,
+                          ID2D1LinearGradientBrush* highlight_gradient,
+                          const GlyphGlow& base_glow, const GlyphGlow& played_glow,
+                          D2D1_COLOR_F played_outline, GlyphRevealStyle reveal_style)
         : m_factory(factory), m_target(target), m_outline(outline),
-          m_fill(fill), m_stroke_width(stroke_width) {}
+          m_fill(fill), m_stroke_width(stroke_width), m_stroke_style(stroke_style),
+          m_highlight(highlight), m_played(played), m_fill_gradient(fill_gradient),
+          m_highlight_gradient(highlight_gradient), m_base_glow(base_glow), m_played_glow(played_glow),
+          m_played_outline(played_outline), m_reveal_style(reveal_style),
+          m_unplayed_outline(outline->GetColor()) {}
 
     HRESULT WINAPI QueryInterface(REFIID riid, void** object) override {
         if (!object) return E_POINTER;
@@ -90,43 +123,42 @@ public:
     HRESULT WINAPI DrawGlyphRun(void*, FLOAT baseline_x, FLOAT baseline_y,
                                 DWRITE_MEASURING_MODE,
                                 const DWRITE_GLYPH_RUN* run,
-                                const DWRITE_GLYPH_RUN_DESCRIPTION*,
+                                const DWRITE_GLYPH_RUN_DESCRIPTION* description,
                                 IUnknown*) override {
-        if (!m_factory || !m_target || !run || !run->fontFace)
-            return E_INVALIDARG;
+        if (!run || !run->fontFace) return E_INVALIDARG;
+        if (!run->glyphCount) return S_OK;
+        const bool gradient = m_fill_gradient || (m_highlight_gradient && !m_played.empty());
+        if ((!gradient && m_played.empty()) || !run->glyphAdvances || run->isSideways)
+            return DrawGlyphOutline(*run, 0, run->glyphCount, baseline_x, baseline_y);
 
-        ID2D1PathGeometry* path = nullptr;
-        HRESULT hr = m_factory->CreatePathGeometry(&path);
-        if (FAILED(hr)) return hr;
-
-        ID2D1GeometrySink* sink = nullptr;
-        hr = path->Open(&sink);
-        if (SUCCEEDED(hr)) {
-            hr = run->fontFace->GetGlyphRunOutline(
-                run->fontEmSize, run->glyphIndices, run->glyphAdvances,
-                run->glyphOffsets, run->glyphCount, run->isSideways,
-                (run->bidiLevel & 1) != 0, sink);
-            const HRESULT close_hr = sink->Close();
-            if (SUCCEEDED(hr)) hr = close_hr;
-            sink->Release();
+        // Keep marks and ligatures in their shaped cluster. The baseline
+        // advances in logical glyph order, even in a right-to-left run.
+        std::vector<bool> cluster_starts;
+        if (description && description->clusterMap) {
+            cluster_starts.resize(run->glyphCount);
+            for (UINT32 i = 0; i < description->stringLength; ++i) {
+                const auto index = description->clusterMap[i];
+                if (index < run->glyphCount) cluster_starts[index] = true;
+            }
         }
-
-        ID2D1TransformedGeometry* translated = nullptr;
-        if (SUCCEEDED(hr)) {
-            const D2D1_MATRIX_3X2_F translation =
-                D2D1::Matrix3x2F::Translation(baseline_x, baseline_y);
-            hr = m_factory->CreateTransformedGeometry(path, translation,
-                                                       &translated);
+        const float direction = (run->bidiLevel & 1) ? -1.0f : 1.0f;
+        UINT32 start = 0;
+        while (start < run->glyphCount) {
+            UINT32 end = start + 1;
+            while (end < run->glyphCount && !cluster_starts.empty() && !cluster_starts[end])
+                ++end;
+            float next_baseline_x = baseline_x;
+            for (UINT32 glyph = start; glyph < end; ++glyph)
+                next_baseline_x += direction * run->glyphAdvances[glyph];
+            const HighlightSpan cell{(std::min)(baseline_x, next_baseline_x),
+                                     (std::max)(baseline_x, next_baseline_x)};
+            const HRESULT hr = DrawGlyphOutline(*run, start, end - start, baseline_x, baseline_y,
+                                                cell.right > cell.left ? &cell : nullptr);
+            if (FAILED(hr)) return hr;
+            baseline_x = next_baseline_x;
+            start = end;
         }
-        if (SUCCEEDED(hr)) {
-            if (m_outline && m_stroke_width > 0.0f)
-                m_target->DrawGeometry(translated, m_outline, m_stroke_width);
-            if (m_fill)
-                m_target->FillGeometry(translated, m_fill);
-        }
-        if (translated) translated->Release();
-        path->Release();
-        return hr;
+        return S_OK;
     }
 
     HRESULT WINAPI DrawUnderline(void*, FLOAT, FLOAT,
@@ -143,18 +175,368 @@ public:
     }
 
 private:
+    HRESULT DrawGlyphOutline(const DWRITE_GLYPH_RUN& run, UINT32 start, UINT32 count,
+                             float baseline_x, float baseline_y, const HighlightSpan* cell = nullptr) {
+        ID2D1PathGeometry* path = nullptr;
+        HRESULT hr = m_factory->CreatePathGeometry(&path);
+        if (FAILED(hr)) return hr;
+
+        ID2D1GeometrySink* sink = nullptr;
+        hr = path->Open(&sink);
+        if (SUCCEEDED(hr)) {
+            hr = run.fontFace->GetGlyphRunOutline(
+                run.fontEmSize, run.glyphIndices + start,
+                run.glyphAdvances ? run.glyphAdvances + start : nullptr,
+                run.glyphOffsets ? run.glyphOffsets + start : nullptr,
+                count, run.isSideways, (run.bidiLevel & 1) != 0, sink);
+            const HRESULT close_hr = sink->Close();
+            if (SUCCEEDED(hr)) hr = close_hr;
+            sink->Release();
+        }
+
+        ID2D1TransformedGeometry* translated = nullptr;
+        if (SUCCEEDED(hr)) {
+            const D2D1_MATRIX_3X2_F translation =
+                D2D1::Matrix3x2F::Translation(baseline_x, baseline_y);
+            hr = m_factory->CreateTransformedGeometry(path, translation,
+                                                       &translated);
+        }
+        if (SUCCEEDED(hr)) DrawColoredGlyphs(translated, cell);
+        if (translated) translated->Release();
+        path->Release();
+        return hr;
+    }
+
+    void DrawPalette(ID2D1Geometry* geometry, bool played) {
+        ID2D1Brush* fill = played ? m_highlight : m_fill;
+        const auto& glow = played ? m_played_glow : m_base_glow;
+        if (glow.radius > 0.0f) {
+            ID2D1Brush* glow_brush = fill;
+            if (glow.color) {
+                if (!m_glow_brush) m_target->CreateSolidColorBrush(*glow.color, &m_glow_brush);
+                if (m_glow_brush) {
+                    m_glow_brush->SetColor(*glow.color);
+                    glow_brush = m_glow_brush.Get();
+                }
+            }
+            const float opacity = fill->GetOpacity();
+            const float original_opacity = glow_brush->GetOpacity();
+            constexpr float halo_opacity[] = {0.0f, 0.46f, 0.22f, 0.105f, 0.045f};
+            for (int layer = 4; layer > 0; --layer) {
+                glow_brush->SetOpacity(opacity * halo_opacity[layer]);
+                m_target->DrawGeometry(geometry, glow_brush,
+                    m_stroke_width + glow.radius * (layer + 1) * 0.4f, m_stroke_style);
+            }
+            glow_brush->SetOpacity(original_opacity);
+        }
+        m_outline->SetColor(played ? m_played_outline : m_unplayed_outline);
+        m_target->DrawGeometry(geometry, m_outline, m_stroke_width, m_stroke_style);
+        m_target->FillGeometry(geometry, fill);
+    }
+
+    void DrawMasked(ID2D1Geometry* geometry, bool played, const D2D1_RECT_F& bounds,
+                    ID2D1Brush* mask, float opacity = 1.0f) {
+        m_target->PushLayer(D2D1::LayerParameters(bounds, nullptr,
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::Matrix3x2F::Identity(),
+            opacity, mask), m_reveal_layer.Get());
+        DrawPalette(geometry, played);
+        m_target->PopLayer();
+    }
+
+    bool PrepareLinearMask() {
+        if (m_linear_mask) return true;
+        constexpr D2D1_GRADIENT_STOP stops[] = {{0.0f, {1, 1, 1, 1}}, {1.0f, {1, 1, 1, 0}}};
+        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> gradient;
+        return SUCCEEDED(m_target->CreateGradientStopCollection(stops, 2, &gradient)) &&
+            SUCCEEDED(m_target->CreateLinearGradientBrush(
+                D2D1::LinearGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(1, 0)),
+                gradient.Get(), &m_linear_mask));
+    }
+
+    bool PrepareInkMasks() {
+        for (int i = 0; i < 2; ++i) {
+            if (m_ink_masks[i]) continue;
+            const float inside = static_cast<float>(i);
+            const D2D1_GRADIENT_STOP stops[] = {
+                {0.0f, {1, 1, 1, inside}}, {0.74f, {1, 1, 1, inside}}, {1.0f, {1, 1, 1, 1.0f - inside}}
+            };
+            Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> gradient;
+            if (FAILED(m_target->CreateGradientStopCollection(stops, 3, &gradient)) ||
+                FAILED(m_target->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(
+                    D2D1::Point2F(), D2D1::Point2F(), 1, 1), gradient.Get(), &m_ink_masks[i])))
+                return false;
+        }
+        return true;
+    }
+
+    bool DrawAnimatedGlyph(ID2D1Geometry* geometry, const D2D1_RECT_F& bounds,
+                           const D2D1_RECT_F& ink, float progress) {
+        if (!m_reveal_layer && FAILED(m_target->CreateLayer(&m_reveal_layer))) return false;
+        if (m_reveal_style == GlyphRevealStyle::Fade) {
+            DrawMasked(geometry, false, bounds, nullptr, 1.0f - progress);
+            DrawMasked(geometry, true, bounds, nullptr, progress);
+            return true;
+        }
+
+        const float width = (std::max)(1.0f, ink.right - ink.left);
+        const float height = (std::max)(1.0f, ink.bottom - ink.top);
+        if (m_reveal_style == GlyphRevealStyle::InkSpread) {
+            if (!PrepareInkMasks()) return false;
+            const auto center = D2D1::Point2F(ink.left + width * 0.5f, ink.top + height * 0.5f);
+            // Reach the corners of the glyph and its halo at the end of the reveal.
+            const float radius = 0.975f * progress;
+            const float radius_x = (width + (bounds.right - bounds.left - width) * progress) * radius;
+            const float radius_y = (height + (bounds.bottom - bounds.top - height) * progress) * radius;
+            for (int i = 0; i < 2; ++i) {
+                auto* mask = m_ink_masks[i].Get();
+                mask->SetCenter(center);
+                mask->SetRadiusX(radius_x);
+                mask->SetRadiusY(radius_y);
+                DrawMasked(geometry, i != 0, bounds, mask);
+            }
+            return true;
+        }
+
+        if (!PrepareLinearMask()) return false;
+        auto origin = D2D1::Point2F(ink.left, ink.top);
+        float dx = width;
+        float dy = 0.0f;
+        float feather = 0.10f;
+        if (m_reveal_style == GlyphRevealStyle::Diagonal) {
+            origin.y = ink.bottom;
+            dy = -height;
+        } else if (m_reveal_style == GlyphRevealStyle::BottomUp) {
+            origin.y = ink.bottom;
+            dx = 0.0f;
+            dy = -height;
+        } else if (m_reveal_style == GlyphRevealStyle::LightSweep) {
+            feather = 0.06f;
+        }
+        const auto point = [&](float phase) {
+            return D2D1::Point2F(origin.x + dx * phase, origin.y + dy * phase);
+        };
+        // Move the entire feather through the glyph by the time it finishes.
+        const float edge = progress * (1.0f + 2.0f * feather) - feather;
+        const auto start = point(edge - feather);
+        const auto end = point(edge + feather);
+        m_linear_mask->SetStartPoint(end);
+        m_linear_mask->SetEndPoint(start);
+        DrawMasked(geometry, false, bounds, m_linear_mask.Get());
+        m_linear_mask->SetStartPoint(start);
+        m_linear_mask->SetEndPoint(end);
+        DrawMasked(geometry, true, bounds, m_linear_mask.Get());
+
+        if (m_reveal_style == GlyphRevealStyle::LightSweep) {
+            if (!m_sweep_brush)
+                m_target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &m_sweep_brush);
+            if (m_sweep_brush) {
+                const float x = point(edge).x;
+                const float half_width = std::clamp(width * 0.09f, 1.0f, 3.0f);
+                m_sweep_brush->SetOpacity(m_highlight->GetOpacity() * 0.58f * 4.0f *
+                                           progress * (1.0f - progress));
+                m_target->PushAxisAlignedClip(D2D1::RectF(x - half_width, bounds.top,
+                    x + half_width, bounds.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+                m_target->FillGeometry(geometry, m_sweep_brush.Get());
+                m_target->PopAxisAlignedClip();
+            }
+        }
+        return true;
+    }
+
+    void DrawColoredGlyphs(ID2D1Geometry* geometry, const HighlightSpan* cell) {
+        auto draw = [&](bool played) { DrawPalette(geometry, played); };
+        if (!m_fill_gradient && !m_highlight_gradient && m_played.empty()) {
+            draw(false);
+            return;
+        }
+
+        D2D1_RECT_F bounds = {};
+        if (FAILED(geometry->GetBounds(nullptr, &bounds)) || bounds.bottom <= bounds.top) return;
+        const auto position_gradient = [&](ID2D1LinearGradientBrush* brush) {
+            if (!brush) return;
+            brush->SetStartPoint(D2D1::Point2F(bounds.left, bounds.top));
+            brush->SetEndPoint(D2D1::Point2F(bounds.left, bounds.bottom));
+        };
+        position_gradient(m_fill_gradient);
+        position_gradient(m_highlight_gradient);
+        if (m_played.empty()) {
+            draw(false);
+            return;
+        }
+        const float padding = m_stroke_width + (std::max)(m_base_glow.radius, m_played_glow.radius) + 1.0f;
+        const float left = bounds.left - padding;
+        const float right = bounds.right + padding;
+        if (cell && m_reveal_style != GlyphRevealStyle::LeftToRight) {
+            float played_width = 0.0f;
+            for (const auto& span : m_played) {
+                if (span.left >= cell->right) break;
+                played_width += (std::max)(0.0f, (std::min)(span.right, cell->right) -
+                                                (std::max)(span.left, cell->left));
+            }
+            const float width = cell->right - cell->left;
+            if (played_width <= 0.0f || played_width >= width - 0.01f) {
+                draw(played_width > 0.0f);
+                return;
+            }
+            const auto layer_bounds = D2D1::RectF(left, bounds.top - padding,
+                                                   right, bounds.bottom + padding);
+            if (DrawAnimatedGlyph(geometry, layer_bounds, bounds, played_width / width)) return;
+        }
+        const auto draw_slice = [&](float from, float to, bool played) {
+            if (to <= from) return;
+            if (from <= left && to >= right) {
+                draw(played);
+                return;
+            }
+            m_target->PushAxisAlignedClip(
+                D2D1::RectF(from, bounds.top - padding, to, bounds.bottom + padding),
+                D2D1_ANTIALIAS_MODE_ALIASED);
+            draw(played);
+            m_target->PopAxisAlignedClip();
+        };
+
+        float position = left;
+        for (const auto& span : m_played) {
+            float span_left = span.left;
+            float span_right = span.right;
+            if (cell) {
+                // Decide ownership by the shaped advance box, so italic
+                // overhangs and glow cannot inherit a neighboring glyph's color.
+                constexpr float snap_tolerance = 0.5f;
+                if (span_right <= cell->left + snap_tolerance) continue;
+                if (span_left >= cell->right - snap_tolerance) break;
+                if (span_left <= cell->left + snap_tolerance) span_left = left;
+                if (span_right >= cell->right - snap_tolerance) span_right = right;
+            }
+            if (span_right <= position) continue;
+            if (span_left >= right) break;
+            const float start = (std::max)(position, span_left);
+            const float end = (std::min)(right, span_right);
+            draw_slice(position, start, false);
+            draw_slice(start, end, true);
+            position = end;
+        }
+        draw_slice(position, right, false);
+    }
+
     ID2D1Factory* m_factory;
     ID2D1RenderTarget* m_target;
-    ID2D1Brush* m_outline;
+    ID2D1SolidColorBrush* m_outline;
     ID2D1Brush* m_fill;
     float m_stroke_width;
+    ID2D1StrokeStyle* m_stroke_style;
+    ID2D1Brush* m_highlight;
+    const std::vector<HighlightSpan>& m_played;
+    ID2D1LinearGradientBrush* m_fill_gradient;
+    ID2D1LinearGradientBrush* m_highlight_gradient;
+    GlyphGlow m_base_glow;
+    GlyphGlow m_played_glow;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_glow_brush;
+    D2D1_COLOR_F m_played_outline;
+    GlyphRevealStyle m_reveal_style;
+    D2D1_COLOR_F m_unplayed_outline;
+    Microsoft::WRL::ComPtr<ID2D1Layer> m_reveal_layer;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_linear_mask;
+    Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> m_ink_masks[2];
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_sweep_brush;
 };
+
+std::vector<HighlightSpan> MeasurePlayedSpans(IDWriteTextLayout* layout, UINT32 length,
+    const D2D1_RECT_F& rect, const std::vector<LyricWord>& words, int64_t elapsed_ms,
+    float line_duration) {
+    std::vector<HighlightSpan> spans;
+    DWRITE_TEXT_METRICS metrics = {};
+    if (FAILED(layout->GetMetrics(&metrics))) return spans;
+
+    // Map timed text ranges to visual positions, including font fallback,
+    // ligatures, and mixed reading directions. A partially played range
+    // consumes a fraction of its measured width.
+    std::vector<DWRITE_HIT_TEST_METRICS> hits(4);
+    auto add_range = [&](DWRITE_TEXT_RANGE range, float progress) {
+        if (range.length == 0 || progress <= 0.0f) return;
+        UINT32 count = 0;
+        auto hit_test = [&] {
+            return layout->HitTestTextRange(range.startPosition, range.length,
+                rect.left, rect.top, hits.data(), static_cast<UINT32>(hits.size()), &count);
+        };
+        HRESULT hr = hit_test();
+        if (hr == E_NOT_SUFFICIENT_BUFFER) {
+            hits.resize(count);
+            hr = hit_test();
+        }
+        if (FAILED(hr)) return;
+        float width = 0.0f;
+        for (UINT32 i = 0; i < count; ++i) width += hits[i].width;
+        float remaining = width * progress;
+        for (UINT32 i = 0; i < count && remaining > 0.0f; ++i) {
+            const auto& hit = hits[i];
+            const float painted = (std::min)(hit.width, remaining);
+            if (painted <= 0.0f) continue;
+            const float left = hit.left;
+            const float right = hit.left + painted;
+            // Include overhang from italic glyphs or strokes at the row edges.
+            const bool at_left = left <= rect.left + metrics.left + 0.01f;
+            const bool at_right = right >= rect.left + metrics.left +
+                metrics.widthIncludingTrailingWhitespace - 0.01f;
+            spans.push_back({at_left ? -(std::numeric_limits<float>::max)() : left,
+                             at_right ? (std::numeric_limits<float>::max)() : right});
+            remaining -= painted;
+        }
+    };
+
+    if (words.empty()) {
+        add_range({0, length}, std::clamp(static_cast<float>(elapsed_ms) / line_duration,
+                                          0.0f, 1.0f));
+    } else {
+        DWRITE_TEXT_RANGE complete = {};
+        for (const auto& word : words) {
+            const float start = static_cast<float>(word.offset_ms);
+            const float end = word.end_offset_ms
+                ? static_cast<float>(*word.end_offset_ms) : line_duration;
+            const float progress = std::clamp((static_cast<float>(elapsed_ms) - start) /
+                                               (std::max)(1.0f, end - start), 0.0f, 1.0f);
+            if (progress == 1.0f) {
+                if (complete.length && complete.startPosition + complete.length != word.start) {
+                    add_range(complete, 1.0f);
+                    complete.length = 0;
+                }
+                if (!complete.length) complete.startPosition = word.start;
+                complete.length += word.length;
+            } else {
+                add_range(complete, 1.0f);
+                complete.length = 0;
+                add_range({word.start, word.length}, progress);
+            }
+        }
+        add_range(complete, 1.0f);
+    }
+    std::sort(spans.begin(), spans.end(), [](const auto& a, const auto& b) {
+        return a.left < b.left;
+    });
+    size_t span_count = 0;
+    for (const auto& span : spans) {
+        if (span_count && span.left <= spans[span_count - 1].right) {
+            auto& previous = spans[span_count - 1];
+            previous.right = (std::max)(previous.right, span.right);
+        } else {
+            spans[span_count++] = span;
+        }
+    }
+    spans.resize(span_count);
+    return spans;
+}
 
 HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
                            ID2D1RenderTarget* target,
                            const std::wstring& text, IDWriteTextFormat* format,
-                           const D2D1_RECT_F& rect, ID2D1Brush* outline,
-                           ID2D1Brush* fill, float stroke_width) {
+                           const D2D1_RECT_F& rect, ID2D1SolidColorBrush* outline,
+                           ID2D1Brush* fill, float stroke_width, ID2D1StrokeStyle* stroke_style,
+                           ID2D1Brush* highlight, ID2D1LinearGradientBrush* fill_gradient,
+                           ID2D1LinearGradientBrush* highlight_gradient,
+                           const std::vector<LyricWord>* words, int64_t elapsed_ms,
+                           float line_duration, D2D1_COLOR_F played_outline,
+                           const GlyphGlow& base_glow, const GlyphGlow& played_glow,
+                           GlyphRevealStyle reveal_style) {
     if (!dwrite || !d2d || !target || !format || text.empty()) return S_OK;
     const FLOAT width = (std::max)(0.0f, rect.right - rect.left);
     const FLOAT height = (std::max)(0.0f, rect.bottom - rect.top);
@@ -163,8 +545,13 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
                                           static_cast<UINT32>(text.size()),
                                           format, width, height, &layout);
     if (SUCCEEDED(hr)) {
-        GlyphGeometryRenderer renderer(d2d, target, outline, fill,
-                                       stroke_width);
+        const auto spans = highlight && words
+            ? MeasurePlayedSpans(layout, static_cast<UINT32>(text.size()),
+                                 rect, *words, elapsed_ms, line_duration)
+            : std::vector<HighlightSpan>{};
+        GlyphGeometryRenderer renderer(d2d, target, outline, fill, stroke_width, stroke_style,
+                                       highlight, spans, fill_gradient, highlight_gradient,
+                                       base_glow, played_glow, played_outline, reveal_style);
         hr = layout->Draw(nullptr, &renderer, rect.left, rect.top);
         layout->Release();
     }
@@ -172,187 +559,6 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
 }
 
 } // namespace
-
-// ---------------------------------------------------------------------------
-// Unlock button (separate topmost window)
-// ---------------------------------------------------------------------------
-
-static const wchar_t* kUnlockClassName = L"AimpLyricUnlockButton";
-extern "C" IMAGE_DOS_HEADER __ImageBase;
-
-static UINT GetWindowDpiCompat(HWND hwnd) {
-    using GetDpiForWindowProc = UINT(WINAPI*)(HWND);
-    static const auto get_dpi_for_window =
-        reinterpret_cast<GetDpiForWindowProc>(GetProcAddress(
-            GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
-    if (get_dpi_for_window && hwnd) {
-        const UINT dpi = get_dpi_for_window(hwnd);
-        if (dpi) return dpi;
-    }
-
-    HDC dc = GetDC(hwnd);
-    const UINT dpi = dc ? static_cast<UINT>(GetDeviceCaps(dc, LOGPIXELSX)) : 96;
-    if (dc) ReleaseDC(hwnd, dc);
-    return dpi ? dpi : 96;
-}
-
-static HICON LoadUnlockIcon(int icon_size) {
-    wchar_t module_path[MAX_PATH] = {};
-    if (!GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),
-                            module_path, MAX_PATH))
-        return nullptr;
-
-    std::wstring dir(module_path);
-    const auto slash = dir.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return nullptr;
-    dir.resize(slash + 1);
-
-    // Packaged DLL: x64/../assets. Standalone development build:
-    // build/Release/../../assets. Also accept an asset beside the module.
-    const std::wstring candidates[] = {
-        dir + L"..\\assets\\unlock.ico",
-        dir + L"..\\..\\assets\\unlock.ico",
-        dir + L"assets\\unlock.ico",
-    };
-    for (const auto& path : candidates) {
-        HICON icon = static_cast<HICON>(LoadImageW(
-            nullptr, path.c_str(), IMAGE_ICON, icon_size, icon_size,
-            LR_LOADFROMFILE));
-        if (icon) return icon;
-    }
-    return nullptr;
-}
-
-LRESULT CALLBACK LyricsWindow::UnlockBtnProc(HWND hwnd, UINT msg, WPARAM wp,
-                                             LPARAM lp) {
-    LyricsWindow* self = (LyricsWindow*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    if (msg == WM_NCCREATE) {
-        auto* cs = (CREATESTRUCTW*)lp;
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
-        self = (LyricsWindow*)cs->lpCreateParams;
-    }
-    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
-
-    auto refresh_visual = [self, hwnd]() {
-        const BYTE alpha = self->m_unlock_btn_pressed ? 238 :
-                           self->m_unlock_btn_hovered ? 245 : 220;
-        SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
-        InvalidateRect(hwnd, nullptr, FALSE);
-    };
-
-    switch (msg) {
-    case WM_NCHITTEST:
-        return HTCLIENT;   // button is always clickable
-    case WM_MOUSEACTIVATE:
-        return MA_NOACTIVATE;
-    case WM_DPICHANGED:
-        self->RefreshUnlockButtonMetrics(HIWORD(wp));
-        self->UpdateUnlockButton();
-        return 0;
-    case WM_ERASEBKGND:
-        return 1;   // WM_PAINT covers the complete rounded button
-    case WM_MOUSEMOVE: {
-        if (!self->m_unlock_btn_hovered) {
-            self->m_unlock_btn_hovered = true;
-            TRACKMOUSEEVENT tme = {};
-            tme.cbSize = sizeof(tme);
-            tme.dwFlags = TME_LEAVE;
-            tme.hwndTrack = hwnd;
-            TrackMouseEvent(&tme);
-            refresh_visual();
-        }
-        return 0;
-    }
-    case WM_MOUSELEAVE:
-        self->m_unlock_btn_hovered = false;
-        refresh_visual();
-        return 0;
-    case WM_LBUTTONDOWN: {
-        self->m_unlock_btn_pressed = true;
-        SetCapture(hwnd);
-        refresh_visual();
-        return 0;
-    }
-    case WM_LBUTTONUP: {
-        const bool was_pressed = self->m_unlock_btn_pressed;
-        self->m_unlock_btn_pressed = false;
-        if (GetCapture() == hwnd) ReleaseCapture();
-
-        RECT rc = {};
-        GetClientRect(hwnd, &rc);
-        POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        if (was_pressed && PtInRect(&rc, pt)) {
-            self->HideUnlockButton();
-            self->SetLocked(false);
-            self->NotifySettingsChanged();
-        } else {
-            refresh_visual();
-        }
-        return 0;
-    }
-    case WM_CAPTURECHANGED:
-        if (self->m_unlock_btn_pressed) {
-            self->m_unlock_btn_pressed = false;
-            refresh_visual();
-        }
-        return 0;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
-        RECT rc = {};
-        GetClientRect(hwnd, &rc);
-        const int w = rc.right - rc.left;
-        const int h = rc.bottom - rc.top;
-        if (w > 0 && h > 0) {
-            const COLORREF bg_color = self->m_unlock_btn_pressed ?
-                RGB(20, 21, 24) : self->m_unlock_btn_hovered ?
-                RGB(43, 45, 52) : RGB(29, 30, 35);
-
-            HBRUSH bg = CreateSolidBrush(bg_color);
-            // The window region already supplies the rounded silhouette, so
-            // a full fill is clipped to it without adding a visible outline.
-            FillRect(dc, &rc, bg);
-            DeleteObject(bg);
-
-            const int icon_size = (std::max)(1, MulDiv(24, h, 44));
-            const int pressed_shift = self->m_unlock_btn_pressed ?
-                                      (std::max)(1, h / 44) : 0;
-            if (self->m_unlock_icon) {
-                DrawIconEx(dc, (w - icon_size) / 2 + pressed_shift,
-                           (h - icon_size) / 2 + pressed_shift,
-                           self->m_unlock_icon, icon_size, icon_size,
-                           0, nullptr, DI_NORMAL);
-            } else {
-                // Vector fallback for development builds where the packaged
-                // icon is not present yet.
-                HPEN glyph = CreatePen(PS_SOLID, (std::max)(2, h / 16),
-                                       RGB(245, 247, 250));
-                HGDIOBJ old_glyph = SelectObject(dc, glyph);
-                HGDIOBJ old_fill = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-                const int ox = pressed_shift;
-                RoundRect(dc, w * 27 / 100 + ox, h * 45 / 100 + ox,
-                          w * 73 / 100 + ox, h * 77 / 100 + ox,
-                          w / 8, h / 8);
-                MoveToEx(dc, w * 38 / 100 + ox, h * 46 / 100 + ox, nullptr);
-                POINT curve[] = {
-                    {w * 38 / 100 + ox, h * 21 / 100 + ox},
-                    {w * 68 / 100 + ox, h * 18 / 100 + ox},
-                    {w * 70 / 100 + ox, h * 38 / 100 + ox},
-                };
-                PolyBezierTo(dc, curve, 3);
-                SelectObject(dc, old_fill);
-                SelectObject(dc, old_glyph);
-                DeleteObject(glyph);
-            }
-        }
-
-        EndPaint(hwnd, &ps);
-        return 0;
-    }
-    default:
-        return DefWindowProcW(hwnd, msg, wp, lp);
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Construction
@@ -398,7 +604,8 @@ bool LyricsWindow::Create(int width, int height) {
     RegisterClassExW(&wc);
 
     m_hwnd = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
+            (m_locked ? WS_EX_TRANSPARENT : 0),
         kClassName, L"AIMP Desktop Lyric",
         WS_POPUP,
         CW_USEDEFAULT, CW_USEDEFAULT, width, height,
@@ -412,49 +619,16 @@ bool LyricsWindow::Create(int width, int height) {
     ::SetWindowPos(m_hwnd, nullptr,
                    (sw - width) / 2, sh - height - 80,
                    0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    RefreshUnlockButtonMetrics(GetWindowDpiCompat(m_hwnd));
-
-    if (!InitD2D()) return false;
-
-    // Unlock button: a separate topmost popup so it can receive clicks while
-    // the locked overlay is mouse-transparent.
-    WNDCLASSEXW uc = {};
-    uc.cbSize        = sizeof(uc);
-    uc.style         = CS_HREDRAW | CS_VREDRAW;
-    uc.lpfnWndProc   = UnlockBtnProc;
-    uc.hInstance     = inst;
-    uc.hCursor       = LoadCursor(nullptr, IDC_HAND);
-    uc.hbrBackground = nullptr;
-    uc.lpszClassName = kUnlockClassName;
-    RegisterClassExW(&uc);
-
-    m_unlock_btn = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-        kUnlockClassName, L"",
-        WS_POPUP,
-        0, 0, m_unlock_btn_size, m_unlock_btn_size,
-        m_hwnd, nullptr, inst, this);
-    if (!m_unlock_btn) return false;
-
-    // Rounded corners: clip the window region so the four corners are truly
-    // transparent (no black backdrop behind the rounded rect).
-    const int corner = MulDiv(11, static_cast<int>(m_unlock_btn_dpi), 96);
-    HRGN rgn = CreateRoundRectRgn(0, 0, m_unlock_btn_size + 1,
-                                  m_unlock_btn_size + 1,
-                                  corner * 2, corner * 2);
-    if (!SetWindowRgn(m_unlock_btn, rgn, TRUE)) DeleteObject(rgn);
-    SetLayeredWindowAttributes(m_unlock_btn, 0, 220, LWA_ALPHA);
-
-    ShowWindow(m_unlock_btn, SW_HIDE);
-    return true;
+    return InitD2D();
 }
 
 void LyricsWindow::Show() {
+    RenderLock lock(m_render_cs);
     if (!m_hwnd) return;
     m_visible = true;
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
     if (m_playing && m_line_fade_active) {
-        m_line_fade_tick = GetTickCount64();
+        m_line_fade_tick = AnimationTimeMs();
         StartAnimTimer();
     }
     Render();
@@ -462,27 +636,20 @@ void LyricsWindow::Show() {
 }
 
 void LyricsWindow::Hide() {
+    RenderLock lock(m_render_cs);
     if (!m_hwnd) return;
     m_visible = false;
-    HideUnlockButton();
     ShowWindow(m_hwnd, SW_HIDE);
     StopAnimTimer();
     if (OnVisibilityChanged) OnVisibilityChanged();
 }
 
 void LyricsWindow::Close() {
+    RenderLock lock(m_render_cs);
     if (m_hwnd) {
-        StopAnimTimer();   // timer dies with the window anyway; keep state clean
+        StopAnimTimer();
         DestroyWindow(m_hwnd);
         m_hwnd = nullptr;
-    }
-    if (m_unlock_btn) {
-        DestroyWindow(m_unlock_btn);
-        m_unlock_btn = nullptr;
-    }
-    if (m_unlock_icon) {
-        DestroyIcon(m_unlock_icon);
-        m_unlock_icon = nullptr;
     }
     DiscardD2D();
 }
@@ -518,7 +685,7 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
     int effective = current_ms + m_lyrics.offset_ms;
     int line = FindLineIndex(m_lyrics, effective);
 
-    ULONGLONG now = GetTickCount64();
+    ULONGLONG now = AnimationTimeMs();
     // AIMP keeps broadcasting the same frozen position while paused. Treat a
     // position identical to the previous report as a pause symptom and stop
     // the animation (double insurance for a stale PLAYER_STATE).
@@ -541,17 +708,20 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
         (line < m_current_line || line > m_current_line + 1);
     const bool bypass_fade = force_resync ||
                              (jumped && discontinuous_line_jump);
-    if (bypass_fade) FinishLineFade();
+    if (bypass_fade) {
+        FinishLineFade();
+        StopAnimTimer();
+    }
 
     // Anchor the per-line clock only on real boundaries (verse change, seek,
     // explicit resync). Between anchors the progress runs on the local clock.
-    if (!frozen && (force_resync || m_resync_on_next_advance ||
+    if (!frozen && (force_resync || m_anim_base_ms < 0 || m_resync_on_next_advance ||
                     line != m_current_line || jumped)) {
         m_anim_base_ms   = current_ms;
         m_anim_base_tick = now;
         m_anim_ms        = current_ms;
         m_resync_on_next_advance = false;
-    } else if (frozen && m_playing && m_anim_timer && m_anim_base_ms >= 0) {
+    } else if (frozen && m_playing && m_anim_timer && !m_resync_on_next_advance) {
         // Freeze the interpolated time that is already on screen. Snapping to
         // current_ms here would move backwards by up to one HR update interval
         // because the 60 fps clock is normally ahead of the last ~10 fps
@@ -563,16 +733,14 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
     }
 
     const bool fade_was_active = m_line_fade_active;
-    if (frozen && m_playing && m_anim_timer && m_line_fade_active)
-        AdvanceLineFade(now);
 
     const bool line_changed = line != m_current_line;
     if (line_changed) {
         const int old_line = m_current_line;
         m_current_line = line;
         UpdatePanState();
-        if (!bypass_fade && m_playing && m_visible &&
-            m_theme.line_fade_enabled)
+        if (!bypass_fade && m_playing && m_visible && line == old_line + 1 &&
+            LineFadeDurationMs() > 0)
             StartLineFade(old_line, now);
         else
             FinishLineFade();
@@ -581,12 +749,13 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
     // A duplicated position report may freeze/re-anchor horizontal panning,
     // but the crossfade owns a separate wall clock and must keep its timer.
     // The authoritative PLAYER_STATE event still freezes both on real pause.
-    if (m_playing && (m_line_fade_active || (!frozen && m_pan_active)))
+    if (m_playing && (m_line_fade_active || (!frozen && HasPlaybackAnimation())))
         StartAnimTimer();
     else
         StopAnimTimer();
-    if (m_visible && (line_changed || m_pan_active || m_line_fade_active ||
-                      fade_was_active || bypass_fade || jumped))
+    const bool animation_stopped = !m_anim_timer && (HasPlaybackAnimation() ||
+                                                    m_line_fade_active || fade_was_active);
+    if (m_visible && (line_changed || bypass_fade || jumped || animation_stopped))
         Render();
 }
 
@@ -597,17 +766,17 @@ void LyricsWindow::SetPlaying(bool playing) {
         // Freeze at the currently displayed interpolated time. m_current_ms
         // is only refreshed by AIMP at ~10 fps and can be about 100 ms behind,
         // which made a panning line visibly spring backwards on pause.
-        const ULONGLONG now = GetTickCount64();
+        const ULONGLONG now = AnimationTimeMs();
         const bool fade_was_active = m_line_fade_active;
         if (m_anim_timer) AdvanceLineFade(now);
-        if (m_anim_timer && m_anim_base_ms >= 0) {
+        if (m_anim_timer && m_anim_base_ms >= 0 && !m_resync_on_next_advance) {
             m_anim_ms = m_anim_base_ms + (int)(now - m_anim_base_tick);
             m_anim_base_ms   = m_anim_ms;
             m_anim_base_tick = now;
         }
         m_playing = false;
         StopAnimTimer();
-        if ((m_pan_active || m_line_fade_active || fade_was_active) && m_visible)
+        if ((HasPlaybackAnimation() || m_line_fade_active || fade_was_active) && m_visible)
             Render();
         return;
     }
@@ -618,7 +787,7 @@ void LyricsWindow::SetPlaying(bool playing) {
     // the state change.
     m_resync_on_next_advance = true;
     if (m_line_fade_active) {
-        m_line_fade_tick = GetTickCount64();
+        m_line_fade_tick = AnimationTimeMs();
         if (m_visible) StartAnimTimer();
     }
 }
@@ -626,15 +795,46 @@ void LyricsWindow::SetPlaying(bool playing) {
 // ---- Pan animation clock ---------------------------------------------------
 
 void LyricsWindow::StartAnimTimer() {
-    if (!m_hwnd || m_anim_timer) return;
-    m_anim_timer = SetTimer(m_hwnd, kAnimTimerId, 16, nullptr);
+    if (!m_hwnd || !m_visible || m_anim_timer) return;
+
+    const auto now = AnimationClock::now();
+    if (m_next_anim_frame == AnimationClock::time_point{}) {
+        m_next_anim_frame = now + kAnimationFramePeriod;
+    } else if (m_next_anim_frame <= now) {
+        // Skip missed deadlines instead of queuing multiple frames after a stall.
+        m_next_anim_frame += kAnimationFramePeriod *
+            (1 + (now - m_next_anim_frame) / kAnimationFramePeriod);
+    }
+    const auto delay = std::chrono::ceil<std::chrono::milliseconds>(m_next_anim_frame - now);
+    m_anim_timer = timeSetEvent(static_cast<UINT>(delay.count()), 1, PostAnimationFrame,
+        reinterpret_cast<DWORD_PTR>(m_hwnd), TIME_ONESHOT | TIME_KILL_SYNCHRONOUS);
+    if (!m_anim_timer) {
+        m_anim_timer = SetTimer(m_hwnd, kAnimTimerId, 16, nullptr);
+        m_anim_timer_fallback = m_anim_timer != 0;
+    }
 }
 
 void LyricsWindow::StopAnimTimer() {
-    if (m_anim_timer) {
+    if (m_anim_timer_fallback)
         KillTimer(m_hwnd, m_anim_timer);
-        m_anim_timer = 0;
+    else if (m_anim_timer)
+        timeKillEvent(static_cast<UINT>(m_anim_timer));
+    m_anim_timer = 0;
+    m_anim_timer_fallback = false;
+    m_next_anim_frame = {};
+}
+
+int LyricsWindow::LineFadeDurationMs() const {
+    switch (m_theme.display_mode) {
+    case LyricDisplayMode::Instant: return 0;
+    case LyricDisplayMode::Crossfade: return 180;
+    case LyricDisplayMode::GentleRise: return 230;
+    case LyricDisplayMode::LineRelay: return 280;
+    case LyricDisplayMode::SoftZoom: return 220;
+    case LyricDisplayMode::Dreamy: return 360;
+    case LyricDisplayMode::Count: return 0;
     }
+    return 0;
 }
 
 void LyricsWindow::StartLineFade(int from_line, ULONGLONG now) {
@@ -651,7 +851,7 @@ void LyricsWindow::StartLineFade(int from_line, ULONGLONG now) {
 void LyricsWindow::FinishLineFade() {
     m_line_fade_active = false;
     m_line_fade_from = kNoFadeLine;
-    m_line_fade_elapsed_ms = kLineFadeDurationMs;
+    m_line_fade_elapsed_ms = 0;
     m_line_fade_tick = 0;
 }
 
@@ -663,14 +863,15 @@ void LyricsWindow::AdvanceLineFade(ULONGLONG now) {
     }
     const ULONGLONG delta = now - m_line_fade_tick;
     m_line_fade_tick = now;
-    const int remaining = kLineFadeDurationMs - m_line_fade_elapsed_ms;
+    const int duration = LineFadeDurationMs();
+    const int remaining = duration - m_line_fade_elapsed_ms;
     // A delayed window-timer/render callback must not jump directly from the
     // first frame to the completed frame.  Keep at least a few observable
     // blend steps; normal 16 ms ticks are unaffected.
     const ULONGLONG step = (std::min)(
         delta, (ULONGLONG)(std::min)(remaining, kMaxLineFadeFrameStepMs));
     m_line_fade_elapsed_ms += (int)step;
-    if (m_line_fade_elapsed_ms >= kLineFadeDurationMs)
+    if (m_line_fade_elapsed_ms >= duration)
         FinishLineFade();
 }
 
@@ -680,16 +881,18 @@ void LyricsWindow::AdvanceLineFade(ULONGLONG now) {
 void LyricsWindow::OnAnimTick() {
     RenderLock lock(m_render_cs);
     if (!m_hwnd || !m_visible || !m_playing ||
-        (!m_pan_active && !m_line_fade_active)) {
+        (!HasPlaybackAnimation() && !m_line_fade_active)) {
         StopAnimTimer();
         return;
     }
-    const ULONGLONG now = GetTickCount64();
-    if (m_pan_active && m_anim_base_ms >= 0)
+    const ULONGLONG now = AnimationTimeMs();
+    if (HasPlaybackAnimation() && !m_resync_on_next_advance && m_anim_base_ms >= 0)
         m_anim_ms = m_anim_base_ms + (int)(now - m_anim_base_tick);
     AdvanceLineFade(now);
     Render();
-    if (!m_pan_active && !m_line_fade_active)
+    if (HasPlaybackAnimation() || m_line_fade_active)
+        StartAnimTimer();
+    else
         StopAnimTimer();
 }
 
@@ -726,16 +929,24 @@ void LyricsWindow::UpdatePanState() {
     m_pan_duration = (std::max)(800.0f, dur);
 }
 
+bool LyricsWindow::HasPlaybackAnimation() const {
+    if (m_pan_active) return true;
+    if (!m_theme.highlight_enabled || m_current_line < 0) return false;
+    return m_lyrics.timed_lines > 0;
+}
+
 void LyricsWindow::SetTheme(const LyricTheme& theme) {
     RenderLock lock(m_render_cs);
     bool need_fonts = (theme.font_name  != m_theme.font_name ||
                        theme.font_weight != m_theme.font_weight ||
+                       theme.font_style != m_theme.font_style ||
                        theme.font_size_current != m_theme.font_size_current ||
                        theme.font_size_normal  != m_theme.font_size_normal);
+    const bool mode_changed = theme.display_mode != m_theme.display_mode;
     m_theme = theme;
-    if (!m_theme.line_fade_enabled && m_line_fade_active)
+    if (mode_changed || LineFadeDurationMs() == 0)
         FinishLineFade();
-    if (!m_pan_active && !m_line_fade_active)
+    if (!HasPlaybackAnimation() && !m_line_fade_active)
         StopAnimTimer();
     if (need_fonts && m_dw_factory) CreateFonts();
     RebuildGradientBrushes();
@@ -750,13 +961,14 @@ void LyricsWindow::MoveTo(int x, int y) {
     if (m_hwnd) {
         ::SetWindowPos(m_hwnd, nullptr, x, y, 0, 0,
                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        UpdateUnlockButton();
     }
 }
 
-void LyricsWindow::GetPos(int& x, int& y) const {
-    RECT r; GetWindowRect(m_hwnd, &r);
+bool LyricsWindow::GetPos(int& x, int& y) const {
+    RECT r;
+    if (!GetWindowRect(m_hwnd, &r)) return false;
     x = r.left; y = r.top;
+    return true;
 }
 
 void LyricsWindow::GetSize(int& w, int& h) const {
@@ -790,6 +1002,7 @@ void LyricsWindow::SetPinned(bool pinned) {
 void LyricsWindow::SetLocked(bool locked) {
     if (m_locked == locked) return;
     m_locked = locked;
+    if (!m_hwnd) return;
     // Locked = mouse-transparent: WS_EX_TRANSPARENT makes the window's
     // hit-testing skip the overlay entirely (clicks reach whatever is
     // underneath), and WM_NCHITTEST returns HTTRANSPARENT as a second line
@@ -800,104 +1013,10 @@ void LyricsWindow::SetLocked(bool locked) {
     else
         ex &= ~WS_EX_TRANSPARENT;
     SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, ex);
-    if (m_locked) {
-        m_hover_active = false;
-        m_hover_start  = GetTickCount64();
-        m_hover_leave  = 0;
-        m_btn_visible  = false;
-        if (!m_hover_timer && m_hwnd)
-            m_hover_timer = SetTimer(m_hwnd, kHoverTimerId, 200, nullptr);
-    } else {
-        HideUnlockButton();
-        m_btn_visible = false;
-        if (m_hover_timer && m_hwnd) {
-            KillTimer(m_hwnd, kHoverTimerId);
-            m_hover_timer = 0;
-        }
+    if (m_locked && m_dragging) {
+        m_dragging = false;
+        if (GetCapture() == m_hwnd) ReleaseCapture();
     }
-}
-
-// ---------------------------------------------------------------------------
-// Hover-to-unlock
-// ---------------------------------------------------------------------------
-
-void LyricsWindow::RefreshUnlockButtonMetrics(UINT dpi) {
-    if (!dpi) dpi = GetWindowDpiCompat(m_hwnd);
-    if (!dpi) dpi = 96;
-
-    const int button_size = (std::max)(1, MulDiv(44, dpi, 96));
-    const int icon_size = (std::max)(1, MulDiv(24, dpi, 96));
-    if (dpi == m_unlock_btn_dpi && button_size == m_unlock_btn_size &&
-        m_unlock_icon)
-        return;
-
-    HICON icon = LoadUnlockIcon(icon_size);
-    if (icon) {
-        if (m_unlock_icon) DestroyIcon(m_unlock_icon);
-        m_unlock_icon = icon;
-    }
-    m_unlock_btn_dpi = dpi;
-    m_unlock_btn_size = button_size;
-
-    if (m_unlock_btn) {
-        const int corner = MulDiv(11, static_cast<int>(dpi), 96);
-        HRGN rgn = CreateRoundRectRgn(0, 0, button_size + 1,
-                                      button_size + 1,
-                                      corner * 2, corner * 2);
-        if (!SetWindowRgn(m_unlock_btn, rgn, TRUE)) DeleteObject(rgn);
-    }
-}
-
-void LyricsWindow::UpdateUnlockButton() {
-    if (!m_unlock_btn || !m_hwnd) return;
-    RefreshUnlockButtonMetrics();
-    RECT r = {};
-    GetWindowRect(m_hwnd, &r);
-
-    MONITORINFO mi = {};
-    mi.cbSize = sizeof(mi);
-    HMONITOR monitor = MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
-    if (!GetMonitorInfoW(monitor, &mi))
-        mi.rcWork = {0, 0, GetSystemMetrics(SM_CXSCREEN),
-                    GetSystemMetrics(SM_CYSCREEN)};
-
-    // Center above the overlay, clamped to the current monitor's work area.
-    // At the top edge, place it just inside the overlay so it never disappears
-    // off-screen.
-    int gap = MulDiv(4, static_cast<int>(m_unlock_btn_dpi), 96);
-    int x = r.left + (r.right - r.left - m_unlock_btn_size) / 2;
-    int y = r.top - m_unlock_btn_size - gap;
-    const int work_left   = static_cast<int>(mi.rcWork.left);
-    const int work_top    = static_cast<int>(mi.rcWork.top);
-    const int work_right  = static_cast<int>(mi.rcWork.right);
-    const int work_bottom = static_cast<int>(mi.rcWork.bottom);
-    x = (std::max)(work_left,
-                   (std::min)(x, work_right - m_unlock_btn_size));
-    if (y < work_top) y = r.top + gap;
-    y = (std::max)(work_top,
-                   (std::min)(y, work_bottom - m_unlock_btn_size));
-    ::SetWindowPos(m_unlock_btn, HWND_TOPMOST, x, y,
-                   m_unlock_btn_size, m_unlock_btn_size,
-                   SWP_NOACTIVATE);
-}
-
-void LyricsWindow::ShowUnlockButton() {
-    if (!m_unlock_btn || !m_locked || !m_visible) return;
-    m_unlock_btn_hovered = false;
-    m_unlock_btn_pressed = false;
-    SetLayeredWindowAttributes(m_unlock_btn, 0, 220, LWA_ALPHA);
-    UpdateUnlockButton();
-    ShowWindow(m_unlock_btn, SW_SHOWNOACTIVATE);
-    m_btn_visible = true;
-    InvalidateRect(m_unlock_btn, nullptr, FALSE);
-}
-
-void LyricsWindow::HideUnlockButton() {
-    if (m_unlock_btn && IsWindowVisible(m_unlock_btn))
-        ShowWindow(m_unlock_btn, SW_HIDE);
-    m_btn_visible = false;
-    m_unlock_btn_hovered = false;
-    m_unlock_btn_pressed = false;
 }
 
 void LyricsWindow::SetShowTranslation(bool show, bool manual) {
@@ -913,11 +1032,11 @@ void LyricsWindow::SetShowTranslation(bool show, bool manual) {
 
 static IDWriteTextFormat* create_fmt(IDWriteFactory* dw, const wchar_t* name,
                                     DWRITE_FONT_WEIGHT weight,
-                                    float size) {
+                                    float size, DWRITE_FONT_STYLE style = DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL) {
     IDWriteTextFormat* fmt = nullptr;
     dw->CreateTextFormat(name, nullptr, weight,
-                         DWRITE_FONT_STYLE_NORMAL,
-                         DWRITE_FONT_STRETCH_NORMAL,
+                         style, stretch,
                          size, L"", &fmt);
     if (fmt) {
         fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -927,35 +1046,76 @@ static IDWriteTextFormat* create_fmt(IDWriteFactory* dw, const wchar_t* name,
     return fmt;
 }
 
+struct RenderFont {
+    std::wstring family;
+    DWRITE_FONT_WEIGHT weight;
+    DWRITE_FONT_STYLE style;
+    DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
+};
+
+static RenderFont resolve_font(IDWriteFactory* factory, const LyricTheme& theme) {
+    using Microsoft::WRL::ComPtr;
+    RenderFont resolved{theme.font_name, theme.font_weight, theme.font_style};
+    LOGFONTW lf = {};
+    if (theme.font_name.size() >= LF_FACESIZE) return resolved;
+    wcscpy_s(lf.lfFaceName, theme.font_name.c_str());
+    lf.lfWeight = static_cast<LONG>(theme.font_weight);
+    lf.lfItalic = theme.font_style != DWRITE_FONT_STYLE_NORMAL;
+    lf.lfCharSet = DEFAULT_CHARSET;
+
+    ComPtr<IDWriteGdiInterop> interop;
+    ComPtr<IDWriteFont> font;
+    ComPtr<IDWriteFontFamily> family;
+    ComPtr<IDWriteLocalizedStrings> names;
+    UINT32 length = 0;
+    // A GDI face name can encode stretch or weight as part of the name
+    // (for example, Arial Narrow). DirectWrite needs family and axes separately.
+    if (FAILED(factory->GetGdiInterop(&interop)) ||
+        FAILED(interop->CreateFontFromLOGFONT(&lf, &font)) ||
+        FAILED(font->GetFontFamily(&family)) ||
+        FAILED(family->GetFamilyNames(&names)) ||
+        FAILED(names->GetStringLength(0, &length))) return resolved;
+    std::wstring family_name(length + 1, L'\0');
+    if (FAILED(names->GetString(0, family_name.data(), length + 1))) return resolved;
+    family_name.resize(length);
+    resolved.family = std::move(family_name);
+    resolved.stretch = font->GetStretch();
+    const auto simulations = font->GetSimulations();
+    if (!(simulations & DWRITE_FONT_SIMULATIONS_BOLD)) resolved.weight = font->GetWeight();
+    if (!(simulations & DWRITE_FONT_SIMULATIONS_OBLIQUE)) resolved.style = font->GetStyle();
+    return resolved;
+}
+
 void LyricsWindow::CreateFonts() {
     if (m_fmt_current) { m_fmt_current->Release(); m_fmt_current = nullptr; }
     if (m_fmt_normal)  { m_fmt_normal->Release();  m_fmt_normal  = nullptr; }
-    if (m_fmt_btn)     { m_fmt_btn->Release();     m_fmt_btn     = nullptr; }
 
     float sc = m_dpi_scale;
-    m_fmt_current = create_fmt(m_dw_factory, m_theme.font_name.c_str(),
-                               m_theme.font_weight,
-                               m_theme.font_size_current * sc);
-    m_fmt_normal  = create_fmt(m_dw_factory, m_theme.font_name.c_str(),
-                               m_theme.font_weight,
-                               m_theme.font_size_normal * sc);
-    m_fmt_btn     = create_fmt(m_dw_factory, L"Segoe UI",
-                               DWRITE_FONT_WEIGHT_NORMAL,
-                               13.0f * sc);
+    const auto font = resolve_font(m_dw_factory, m_theme);
+    m_fmt_current = create_fmt(m_dw_factory, font.family.c_str(), font.weight,
+                               m_theme.font_size_current * sc, font.style, font.stretch);
+    m_fmt_normal  = create_fmt(m_dw_factory, font.family.c_str(), font.weight,
+                               m_theme.font_size_normal * sc, font.style, font.stretch);
+    UpdatePanState();
 }
 
 void LyricsWindow::RebuildGradientBrushes() {
     ID2D1RenderTarget* target = RenderTarget();
     if (!target) return;
     auto make = [&](ID2D1LinearGradientBrush** out, D2D1_COLOR_F top,
-                    D2D1_COLOR_F bottom) {
+                    D2D1_COLOR_F bottom, int midpoint) {
         if (*out) { (*out)->Release(); *out = nullptr; }
+        if (top.r == bottom.r && top.g == bottom.g && top.b == bottom.b && top.a == bottom.a)
+            return;
         ID2D1GradientStopCollection* stops = nullptr;
-        D2D1_GRADIENT_STOP ss[2] = {
+        const D2D1_COLOR_F middle = {(top.r + bottom.r) * 0.5f, (top.g + bottom.g) * 0.5f,
+                                    (top.b + bottom.b) * 0.5f, (top.a + bottom.a) * 0.5f};
+        const D2D1_GRADIENT_STOP colors[] = {
             {0.0f, top},
+            {std::clamp(midpoint, 1, 99) / 100.0f, middle},
             {1.0f, bottom},
         };
-        if (FAILED(target->CreateGradientStopCollection(ss, 2, &stops)))
+        if (FAILED(target->CreateGradientStopCollection(colors, 3, &stops)))
             return;
         target->CreateLinearGradientBrush(
             D2D1::LinearGradientBrushProperties(
@@ -963,8 +1123,12 @@ void LyricsWindow::RebuildGradientBrushes() {
             stops, out);
         stops->Release();
     };
-    make(&m_grad_cur,  m_theme.text_current, m_theme.text_current_end);
-    make(&m_grad_next, m_theme.text_next,    m_theme.text_next_end);
+    make(&m_grad_cur, m_theme.text_current, m_theme.text_current_end,
+         m_theme.unplayed_gradient_midpoint);
+    make(&m_grad_next, m_theme.text_next, m_theme.text_next_end,
+         m_theme.played_gradient_midpoint);
+    if (!m_effect_brush)
+        target->CreateSolidColorBrush(m_theme.text_next, &m_effect_brush);
 }
 
 ID2D1RenderTarget* LyricsWindow::RenderTarget() const {
@@ -974,6 +1138,7 @@ ID2D1RenderTarget* LyricsWindow::RenderTarget() const {
 }
 
 void LyricsWindow::DiscardTargetResources() {
+    if (m_effect_brush) { m_effect_brush->Release(); m_effect_brush = nullptr; }
     if (m_brush)       { m_brush->Release();       m_brush       = nullptr; }
     if (m_fill_brush)  { m_fill_brush->Release();  m_fill_brush  = nullptr; }
     if (m_grad_cur)    { m_grad_cur->Release();    m_grad_cur    = nullptr; }
@@ -1090,8 +1255,12 @@ bool LyricsWindow::InitD2D() {
                               reinterpret_cast<IUnknown**>(&m_dw_factory));
     if (FAILED(hr)) return false;
 
+    auto stroke = D2D1::StrokeStyleProperties();
+    stroke.lineJoin = D2D1_LINE_JOIN_ROUND;
+    m_d2d_factory->CreateStrokeStyle(stroke, nullptr, 0, &m_round_stroke);
+
     CreateFonts();
-    if (!m_fmt_current || !m_fmt_normal || !m_fmt_btn) return false;
+    if (!m_fmt_current || !m_fmt_normal) return false;
 
     return ResizeBuffer(m_width, m_height);
 }
@@ -1107,12 +1276,12 @@ bool LyricsWindow::FallBackToD2D10() {
 void LyricsWindow::DiscardD2D() {
     RenderLock lock(m_render_cs);
     DiscardTargetResources();
-    if (m_fmt_btn)     { m_fmt_btn->Release();     m_fmt_btn     = nullptr; }
     if (m_fmt_current) { m_fmt_current->Release(); m_fmt_current = nullptr; }
     if (m_fmt_normal)  { m_fmt_normal->Release();  m_fmt_normal  = nullptr; }
     if (m_dc_target)   { m_dc_target->Release();   m_dc_target   = nullptr; }
     DiscardDeviceContextBackend();
     if (m_dw_factory)  { m_dw_factory->Release();  m_dw_factory  = nullptr; }
+    if (m_round_stroke) { m_round_stroke->Release(); m_round_stroke = nullptr; }
     if (m_d2d_factory) { m_d2d_factory->Release(); m_d2d_factory = nullptr; }
 
     if (m_old_bmp && m_buffer_dc) {
@@ -1226,83 +1395,98 @@ void LyricsWindow::Render() {
         target = RenderTarget();
         if (!target) return;
     }
-    m_pan_active = (m_pan_w_cur > (float)w) || (m_pan_w_norm > (float)w);
+    m_pan_active = m_pan_w_cur > w || (m_show_translation && m_pan_w_norm > w);
 
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0, 0, 0, 0));
 
-    // Near-invisible fill so layered window catches mouse across entire area
+    // Keep the window draggable when the background is disabled.
     m_brush->SetOpacity(1.0f);
     m_brush->SetColor(D2D1::ColorF(0, 0, 0, 0.005f));
     target->FillRectangle(D2D1::RectF(0, 0, (float)w, (float)h), m_brush);
-
-    // Optional user-configured background. It deliberately does not change
-    // while dragging, so the idle and move previews match exactly.
     if (m_theme.background_enabled) {
         m_brush->SetColor(m_theme.background);
         target->FillRectangle(D2D1::RectF(0, 0, (float)w, (float)h), m_brush);
     }
 
     // ---- Lyrics ----
-    // Outline + fill pass shared by the placeholder and lyric lines.
-    // The fill brush is either the solid color brush or a per-line gradient.
     auto draw_outlined = [&](const std::wstring& text, IDWriteTextFormat* fmt,
-                             const D2D1_RECT_F& rc, ID2D1Brush* fill,
-                             bool current, float opacity) {
-        m_brush->SetColor(current ? m_theme.outline : m_theme.outline_next);
+                             const D2D1_RECT_F& rc, float opacity,
+                             const std::vector<LyricWord>* words = nullptr,
+                             int64_t elapsed_ms = 0, float line_duration = 1.0f,
+                             float bloom = 0.0f) {
+        const bool show_progress = m_theme.highlight_enabled && words && m_lyrics.timed_lines > 0;
+        m_fill_brush->SetColor(m_theme.text_current);
+        ID2D1Brush* fill = m_grad_cur ? static_cast<ID2D1Brush*>(m_grad_cur) : m_fill_brush;
+        fill->SetOpacity(opacity * (show_progress ? 0.65f : 1.0f));
+
+        auto outline = m_theme.outline;
+        if (show_progress) outline.a *= 0.65f;
+        m_brush->SetColor(outline);
         m_brush->SetOpacity(opacity);
-        fill->SetOpacity(opacity);
-        // DrawGeometry strokes equally inside and outside the glyph path.  A
-        // 2px stroke therefore preserves the old visible 1px outer outline.
+
+        auto* highlight_gradient = show_progress ? m_grad_next : nullptr;
+        ID2D1Brush* highlight = highlight_gradient;
+        if (show_progress && !highlight && m_effect_brush) {
+            m_effect_brush->SetColor(m_theme.text_next);
+            highlight = m_effect_brush;
+        }
+        if (highlight) highlight->SetOpacity(opacity);
+        const auto render_glow = [&](const LyricGlow& glow) {
+            return GlyphGlow{m_theme.glow_enabled ? glow.color : std::nullopt,
+                (m_theme.glow_enabled ? static_cast<float>(Scaled(glow.radius)) : 0.0f) + bloom};
+        };
         DrawTextAsGeometry(m_dw_factory, m_d2d_factory, target, text, fmt, rc,
-                           m_brush, fill, 2.0f * (float)Scaled(1));
+                           m_brush, fill, 2.0f * static_cast<float>(Scaled(1)), m_round_stroke,
+                           highlight, m_grad_cur, highlight_gradient, words,
+                           elapsed_ms, line_duration, m_theme.outline_next,
+                           render_glow(m_theme.base_glow), render_glow(m_theme.played_glow),
+                           m_theme.glyph_reveal);
     };
 
-    // Pick the fill brush for a line; the gradient spans the line rect from
-    // top to bottom. When gradients are off, fall back to the top color.
-    auto fill_brush = [&](bool current, const D2D1_RECT_F& rc) -> ID2D1Brush* {
-        if (m_theme.gradient_enabled) {
-            ID2D1LinearGradientBrush* g = current ? m_grad_cur : m_grad_next;
-            if (g) {
-                g->SetStartPoint(D2D1::Point2F(rc.left, rc.top));
-                g->SetEndPoint(D2D1::Point2F(rc.left, rc.bottom));
-                return g;
-            }
-        }
-        m_fill_brush->SetColor(current ? m_theme.text_current : m_theme.text_next);
-        return m_fill_brush;
-    };
-
-    // Render a complete lyric block for one line index. The line-change
-    // transition invokes this twice: the outgoing block fades out while the
-    // incoming block fades in, without changing either block's selection.
-    auto draw_lyric_block = [&](int active_line, float opacity) {
-    // Before the first lyric line (long intro) show the same placeholder as
-    // when there are no lyrics (artist - title / "No lyrics").
-    if (m_lyrics.lines.empty() || active_line < 0) {
-        // Show "Artist - Title" if known, otherwise placeholder
-        std::wstring info;
-        if (!m_lyrics.artist.empty() || !m_lyrics.title.empty()) {
-            info = m_lyrics.artist;
-            if (!m_lyrics.artist.empty() && !m_lyrics.title.empty())
-                info += L" - ";
-            info += m_lyrics.title;
-        } else {
-            info = OnLocalize ? OnLocalize(L"NoLyrics", L"No lyrics")
-                              : std::wstring(L"No lyrics");
-        }
-        // Same style and centering as the current line in single-line mode.
-        float size = m_theme.font_size_current * m_dpi_scale;
-        float line_h = size * m_theme.line_spacing;
-        float start_y = ((float)h - line_h) * 0.5f;
-        D2D1_RECT_F rc = {0.0f, start_y, (float)w, start_y + line_h};
-        draw_outlined(info, m_fmt_current, rc, fill_brush(true, rc), true,
+    auto draw_placeholder = [&](float opacity) {
+        const auto message = OnLocalize ? OnLocalize(L"NoLyrics", L"No lyrics") : L"No lyrics";
+        const float line_height = m_theme.font_size_current * m_dpi_scale * m_theme.line_spacing;
+        const float top = (h - line_height) * 0.5f;
+        draw_outlined(message, m_fmt_current, D2D1::RectF(0.0f, top, (float)w, top + line_height),
                       opacity);
-    } else {
-        int total = (int)m_lyrics.lines.size();
-        int cur   = (std::max)(0, (std::min)(total - 1, active_line));
+    };
+
+    struct Placement {
+        float opacity = 1.0f;
+        float y = 0.0f;
+        float scale = 1.0f;
+        float bloom = 0.0f;
+        bool preview = false;
+        float x = 0.0f;
+    };
+    const auto mode = m_theme.display_mode;
+    const bool relay = mode == LyricDisplayMode::LineRelay;
+    const auto center = D2D1::Point2F(w * 0.5f, h * 0.5f);
+    auto draw_lyric_block = [&](int active_line, const Placement& placement) {
+        if (placement.opacity <= 0.0f) return;
+        if (active_line == -1) {
+            draw_placeholder(placement.opacity);
+            return;
+        }
+        if (active_line < 0 || static_cast<size_t>(active_line) >= m_lyrics.lines.size()) return;
+        const float layout_width = w / placement.scale;
+        const float left = (w - layout_width) * 0.5f;
+        const float right = left + layout_width;
+        const float opacity = placement.opacity;
+        const bool live = !placement.preview;
+        D2D1_MATRIX_3X2_F previous_transform;
+        target->GetTransform(&previous_transform);
+        const auto transform = D2D1::Matrix3x2F::Scale(placement.scale, placement.scale, center) *
+                               D2D1::Matrix3x2F::Translation(placement.x, placement.y);
+        const auto& previous = *D2D1::Matrix3x2F::ReinterpretBaseType(&previous_transform);
+        target->SetTransform(transform * previous);
+        const int total = static_cast<int>(m_lyrics.lines.size());
+        const int cur = active_line;
         const bool is_live_block = cur == m_current_line;
         const auto& active = m_lyrics.lines[cur];
+        const int64_t elapsed_ms = static_cast<int64_t>(m_anim_ms) +
+                                   m_lyrics.offset_ms - active.time_ms;
         const float pan_w_cur = is_live_block
             ? m_pan_w_cur
             : MeasureTextWidth(m_dw_factory, m_fmt_current, active.text);
@@ -1318,13 +1502,13 @@ void LyricsWindow::Render() {
         // Horizontal pan for lines wider than the window: the text moves from
         // left-aligned to right-aligned across the line's display duration.
         auto pan_offset = [&](float text_w) -> float {
-            const float d = text_w - (float)w;
+            const float d = text_w - layout_width;
             if (d <= 0.0f) return 0.0f;
             // Lines whose display gap exceeds 3 s hold still for 0.5 s at
             // both ends, then scroll across the remaining time.
             float dur  = pan_duration;
             float hold = dur > 3000.0f ? 500.0f : 0.0f;
-            float t    = (float)(m_anim_ms - m_lyrics.lines[cur].time_ms);
+            float t    = live ? static_cast<float>(elapsed_ms) : 0.0f;
             float progress;
             if (t <= hold)
                 progress = 0.0f;
@@ -1350,69 +1534,92 @@ void LyricsWindow::Render() {
             float block_h = lh_cur + (line.translation.empty() ? 0.0f : lh_norm);
             float y = ((float)h - block_h) * 0.5f;
 
-            D2D1_RECT_F rc = { 0.0f, y, (float)w, y + lh_cur };
+            D2D1_RECT_F rc = { left, y, right, y + lh_cur };
             const float ox_cur = pan_offset(pan_w_cur);
             rc.left += ox_cur;
             rc.right += ox_cur;
-            draw_outlined(line.text, m_fmt_current, rc, fill_brush(true, rc),
-                          true, opacity);
+            draw_outlined(line.text, m_fmt_current, rc, opacity,
+                          live ? &line.words : nullptr, elapsed_ms, raw_duration, placement.bloom);
             y += lh_cur;
 
             if (!line.translation.empty()) {
-                D2D1_RECT_F trc = { 0.0f, y, (float)w, y + lh_norm };
+                D2D1_RECT_F trc = { left, y, right, y + lh_norm };
                 const float ox_norm = pan_offset(pan_w_norm);
                 trc.left += ox_norm;
                 trc.right += ox_norm;
-                draw_outlined(line.translation, m_fmt_normal, trc,
-                              fill_brush(false, trc), false, opacity);
+                draw_outlined(line.translation, m_fmt_normal, trc, opacity,
+                              live ? &line.translation_words : nullptr, elapsed_ms, raw_duration,
+                              placement.bloom);
             }
         } else {
-            // Original mode: show 1-2 lyric units without translations.
-            int show = (std::max)(1, (std::min)(2, m_theme.visible_lines));
-
-            // Total height of the lines that will actually be drawn, so the
-            // block stays centered even when only one line remains visible
-            // (e.g. last line of the song, or a single-line lyric set).
-            float block_h = 0.0f;
-            for (int i = 0; i < show && cur + i < total; ++i) {
-                float size = (i == 0 ? m_theme.font_size_current : m_theme.font_size_normal) * m_dpi_scale;
-                block_h += size * m_theme.line_spacing;
-            }
-            float y = ((float)h - block_h) * 0.5f;
-
-            for (int i = 0; i < show; ++i) {
-                int idx = cur + i;
-                if (idx >= total) break;
-
-                bool is_current = (i == 0);
-                IDWriteTextFormat* fmt = is_current ? m_fmt_current : m_fmt_normal;
-                float size = (is_current ? m_theme.font_size_current : m_theme.font_size_normal) * m_dpi_scale;
-
-                float line_h = size * m_theme.line_spacing;
-                D2D1_RECT_F rc = { 0.0f, y, (float)w, y + line_h };
-                if (is_current) {
-                    const float ox = pan_offset(pan_w_cur);
-                    rc.left += ox;
-                    rc.right += ox;
-                }
-                draw_outlined(m_lyrics.lines[idx].text, fmt, rc,
-                              fill_brush(is_current, rc), is_current, opacity);
-                y += line_h;
-            }
+            const float line_h = m_theme.font_size_current * m_dpi_scale * m_theme.line_spacing;
+            const float y = (h - line_h) * 0.5f;
+            const float ox = pan_offset(pan_w_cur);
+            const D2D1_RECT_F rc = {left + ox, y, right + ox, y + line_h};
+            draw_outlined(active.text, m_fmt_current, rc, opacity,
+                          live ? &active.words : nullptr, elapsed_ms, raw_duration, placement.bloom);
         }
-    }
+        target->SetTransform(previous_transform);
     };
 
-    if (m_line_fade_active && m_line_fade_from != kNoFadeLine) {
-        float progress = (float)m_line_fade_elapsed_ms /
-                         (float)kLineFadeDurationMs;
-        progress = (std::max)(0.0f, (std::min)(1.0f, progress));
-        // Smoothstep avoids a harsh velocity change at either end.
-        progress = progress * progress * (3.0f - 2.0f * progress);
-        draw_lyric_block(m_line_fade_from, 1.0f - progress);
-        draw_lyric_block(m_current_line, progress);
+    if (m_current_line < 0 || m_lyrics.lines.empty()) {
+        draw_placeholder(1.0f);
     } else {
-        draw_lyric_block(m_current_line, 1.0f);
+        const bool transitioning = m_line_fade_active && m_line_fade_from != kNoFadeLine;
+        const float time = transitioning
+            ? std::clamp(static_cast<float>(m_line_fade_elapsed_ms) / LineFadeDurationMs(), 0.0f, 1.0f)
+            : 1.0f;
+        const float progress = time * time * (3.0f - 2.0f * time);
+        const float remaining = 1.0f - progress;
+
+        if (relay) {
+            const float slot = h * 0.46f;
+            const float main_y = -slot * 0.5f;
+            const float max_block_height = (m_theme.font_size_current +
+                (m_show_translation ? m_theme.font_size_normal : 0.0f)) *
+                m_dpi_scale * m_theme.line_spacing;
+            const float scale = (std::min)(1.0f, slot / max_block_height);
+            constexpr float preview_scale = 0.86f;
+            constexpr float preview_opacity = 0.65f;
+            if (transitioning)
+                draw_lyric_block(m_line_fade_from, {remaining, main_y - slot * progress, scale});
+            draw_lyric_block(m_current_line, {preview_opacity + (1.0f - preview_opacity) * progress,
+                main_y + slot * remaining, scale * (preview_scale + (1.0f - preview_scale) * progress)});
+            draw_lyric_block(m_current_line + 1, {preview_opacity * progress,
+                main_y + slot * (1.0f + remaining), scale * preview_scale, 0.0f, true});
+        } else if (!transitioning) {
+            draw_lyric_block(m_current_line, {});
+        } else {
+            Placement outgoing{remaining};
+            Placement incoming{progress};
+            switch (mode) {
+            case LyricDisplayMode::GentleRise:
+                outgoing.y = -Scaled(12) * progress;
+                incoming.y = Scaled(16) * remaining;
+                break;
+            case LyricDisplayMode::SoftZoom:
+                outgoing.scale = 1.0f - 0.02f * progress;
+                incoming.scale = 1.0f - 0.02f * remaining;
+                break;
+            case LyricDisplayMode::Dreamy: {
+                const float bloom = Scaled(12) * 4.0f * progress * remaining;
+                outgoing.y = -Scaled(22) * progress;
+                outgoing.x = -Scaled(7) * progress;
+                outgoing.scale = 1.0f + 0.04f * progress;
+                outgoing.bloom = bloom;
+                incoming.y = Scaled(12) * remaining;
+                incoming.x = Scaled(7) * remaining;
+                incoming.scale = 1.0f - 0.05f * remaining;
+                incoming.bloom = bloom * 0.85f;
+                break;
+            }
+            default:
+                // Crossfade uses fixed positions.
+                break;
+            }
+            draw_lyric_block(m_line_fade_from, outgoing);
+            draw_lyric_block(m_current_line, incoming);
+        }
     }
 
     // Do not leak transition opacity into the next frame's background fills.
@@ -1471,10 +1678,6 @@ void LyricsWindow::ShowContextMenu(int x, int y) {
     HMENU menu = CreatePopupMenu();
     // Settings
     AppendMenuW(menu, MF_STRING, 1, L(L"Settings", L"Settings...").c_str());
-    // Lock / Unlock lyrics (when locked, the window cannot be dragged)
-    AppendMenuW(menu, MF_STRING, 2,
-        (m_locked ? L(L"UnlockLyrics", L"Unlock Lyrics")
-                  : L(L"LockLyrics", L"Lock Lyrics")).c_str());
     // Close
     AppendMenuW(menu, MF_STRING, 3, L(L"Close", L"Close").c_str());
     // Always on top (Pinned)
@@ -1501,10 +1704,6 @@ void LyricsWindow::ShowContextMenu(int x, int y) {
     switch (cmd) {
     case 1:  // Settings...
         if (OnSettingsRequested) OnSettingsRequested();
-        break;
-    case 2:  // Lock / Unlock
-        SetLocked(!m_locked);
-        NotifySettingsChanged();
         break;
     case 3: Hide();        break;
     case 4: TogglePin();   break;
@@ -1552,14 +1751,22 @@ static std::string to_utf8(const std::wstring& w) {
     return s;
 }
 
-static std::string read_str(const std::string& line, const std::string& key) {
-    auto p = line.find(key);
-    if (p == std::string::npos) return "";
-    p += key.size();
-    while (p < line.size() && line[p] == ' ') ++p;
-    auto end = line.find('\n', p);
-    if (end == std::string::npos) end = line.size();
-    return line.substr(p, end - p);
+static std::string read_str(const std::string& data, const std::string& key) {
+    size_t start = 0;
+    while (start < data.size()) {
+        auto newline = data.find('\n', start);
+        auto end = newline == std::string::npos ? data.size() : newline;
+        if (end - start > key.size() && data.compare(start, key.size(), key) == 0 &&
+            data[start + key.size()] == ' ') {
+            auto value = start + key.size() + 1;
+            while (value < end && data[value] == ' ') ++value;
+            if (end > value && data[end - 1] == '\r') --end;
+            return data.substr(value, end - value);
+        }
+        if (newline == std::string::npos) break;
+        start = newline + 1;
+    }
+    return {};
 }
 
 static int read_int(const std::string& line, const std::string& key, int def) {
@@ -1574,27 +1781,38 @@ static void wline(std::string& out, const std::string& key, const std::string& v
 bool LyricsWindow::SaveSettings(const std::wstring& path) const {
     std::string out;
     wline(out, "font_name",         to_utf8(m_theme.font_name));
+    wline(out, "font_face_label", to_utf8(m_theme.font_face_label));
     wline(out, "font_weight",       std::to_string((int)m_theme.font_weight));
+    wline(out, "font_style", std::to_string(static_cast<int>(m_theme.font_style)));
+    wline(out, "display_mode", std::to_string(static_cast<int>(m_theme.display_mode)));
+    wline(out, "unplayed_gradient_midpoint", std::to_string(m_theme.unplayed_gradient_midpoint));
+    wline(out, "played_gradient_midpoint", std::to_string(m_theme.played_gradient_midpoint));
+    wline(out, "glyph_reveal", std::to_string(static_cast<int>(m_theme.glyph_reveal)));
+    wline(out, "highlight_enabled", std::to_string(m_theme.highlight_enabled));
+    wline(out, "glow_enabled", std::to_string(m_theme.glow_enabled));
     wline(out, "font_size_current", std::to_string((int)(m_theme.font_size_current * 10)));
     wline(out, "font_size_normal",  std::to_string((int)(m_theme.font_size_normal * 10)));
-    wline(out, "visible_lines",     std::to_string(m_theme.visible_lines));
     auto c2h = [](D2D1_COLOR_F c) {
         char buf[16];
         snprintf(buf, sizeof(buf), "%02X%02X%02X",
-                 (int)(c.r*255), (int)(c.g*255), (int)(c.b*255));
+                 static_cast<unsigned>(std::lround(c.r * 255)),
+                 static_cast<unsigned>(std::lround(c.g * 255)),
+                 static_cast<unsigned>(std::lround(c.b * 255)));
         return std::string(buf);
     };
+    wline(out, "base_glow_radius", std::to_string(m_theme.base_glow.radius));
+    wline(out, "played_glow_radius", std::to_string(m_theme.played_glow.radius));
+    if (m_theme.base_glow.color) wline(out, "base_glow_color", c2h(*m_theme.base_glow.color));
+    if (m_theme.played_glow.color) wline(out, "played_glow_color", c2h(*m_theme.played_glow.color));
     wline(out, "color_current", c2h(m_theme.text_current));
     wline(out, "color_next",    c2h(m_theme.text_next));
     wline(out, "color_outline", c2h(m_theme.outline));
     wline(out, "color_outline_next", c2h(m_theme.outline_next));
     wline(out, "color_current_end", c2h(m_theme.text_current_end));
     wline(out, "color_next_end",    c2h(m_theme.text_next_end));
-    wline(out, "gradient_enabled",  std::to_string(m_theme.gradient_enabled ? 1 : 0));
     wline(out, "background_enabled", std::to_string(m_theme.background_enabled ? 1 : 0));
     wline(out, "background_color",   c2h(m_theme.background));
     wline(out, "background_opacity", std::to_string((int)(m_theme.background.a * 100)));
-    wline(out, "line_fade_enabled", std::to_string(m_theme.line_fade_enabled ? 1 : 0));
     wline(out, "opacity",       std::to_string((int)(m_theme.text_current.a * 100)));
     wline(out, "opacity_next",  std::to_string((int)(m_theme.text_next.a * 100)));
     wline(out, "pinned",        std::to_string(m_pinned ? 1 : 0));
@@ -1628,17 +1846,33 @@ bool LyricsWindow::LoadSettings(const std::wstring& path) {
     };
 
     m_theme.font_name         = to_wstr(read_str(raw, "font_name"));
+    m_theme.font_face_label = to_wstr(read_str(raw, "font_face_label"));
     m_theme.font_weight       = (DWRITE_FONT_WEIGHT)read_int(raw, "font_weight", (int)DWRITE_FONT_WEIGHT_REGULAR);
+    m_theme.font_style = read_int(raw, "font_style", 0) == DWRITE_FONT_STYLE_ITALIC
+        ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
+    m_theme.display_mode = LyricDisplayModeFromIndex(read_int(raw, "display_mode", 0));
+    m_theme.unplayed_gradient_midpoint = std::clamp(read_int(raw, "unplayed_gradient_midpoint", 50), 1, 99);
+    m_theme.played_gradient_midpoint = std::clamp(read_int(raw, "played_gradient_midpoint", 50), 1, 99);
+    m_theme.glyph_reveal = GlyphRevealStyleFromIndex(read_int(raw, "glyph_reveal", 0));
+    m_theme.highlight_enabled = read_int(raw, "highlight_enabled", 1) != 0;
+    m_theme.glow_enabled = read_int(raw, "glow_enabled", 0) != 0;
+    const auto read_glow = [&](const char* color_key, const char* radius_key) {
+        LyricGlow glow;
+        const auto hex = read_str(raw, color_key);
+        if (hex.size() == 6) glow.color = h2c(hex);
+        glow.radius = std::clamp(read_int(raw, radius_key, kDefaultGlowRadius), 0, kMaxGlowRadius);
+        return glow;
+    };
+    m_theme.base_glow = read_glow("base_glow_color", "base_glow_radius");
+    m_theme.played_glow = read_glow("played_glow_color", "played_glow_radius");
     m_theme.font_size_current = read_int(raw, "font_size_current", 384) / 10.0f;
     m_theme.font_size_normal  = read_int(raw, "font_size_normal", 320) / 10.0f;
-    m_theme.visible_lines     = read_int(raw, "visible_lines", 2);
     m_theme.text_current      = h2c(read_str(raw, "color_current"));
     m_theme.text_next         = h2c(read_str(raw, "color_next"));
     m_theme.outline           = h2c(read_str(raw, "color_outline"));
     m_theme.outline_next      = h2c(read_str(raw, "color_outline_next"));
     m_theme.text_current_end  = h2c(read_str(raw, "color_current_end"));
     m_theme.text_next_end     = h2c(read_str(raw, "color_next_end"));
-    m_theme.gradient_enabled  = read_int(raw, "gradient_enabled", 1) != 0;
     m_theme.background_enabled = read_int(raw, "background_enabled", 0) != 0;
     const std::string background_hex = read_str(raw, "background_color");
     m_theme.background         = background_hex.empty()
@@ -1647,7 +1881,6 @@ bool LyricsWindow::LoadSettings(const std::wstring& path) {
     if (background_opacity < 0.0f) background_opacity = 0.0f;
     if (background_opacity > 1.0f) background_opacity = 1.0f;
     m_theme.background.a      = background_opacity;
-    m_theme.line_fade_enabled = read_int(raw, "line_fade_enabled", 1) != 0;
     float opacity             = read_int(raw, "opacity", 100) / 100.0f;
     if (opacity < 0.1f) opacity = 0.1f;
     if (opacity > 1.0f) opacity = 1.0f;
@@ -1673,10 +1906,7 @@ bool LyricsWindow::LoadSettings(const std::wstring& path) {
     SetWindowLongPtr(m_hwnd, GWL_EXSTYLE, ex);
     ::SetWindowPos(m_hwnd, m_pinned ? HWND_TOPMOST : HWND_NOTOPMOST,
                    0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    // Route through SetLocked() so the mouse-transparent style and the
-    // hover timer are applied consistently with runtime lock/unlock.
-    if (locked != m_locked)
-        SetLocked(locked);
+    SetLocked(locked);
     return true;
 }
 
@@ -1735,9 +1965,18 @@ LRESULT LyricsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_LBUTTONUP:
+        if (!m_dragging) return 0;
         m_dragging = false;
         ReleaseCapture();
         Render();   // redraw after releasing capture
+        NotifySettingsChanged();
+        return 0;
+
+    case WM_CAPTURECHANGED:
+        if (!m_dragging) return 0;
+        m_dragging = false;
+        Render();
+        NotifySettingsChanged();
         return 0;
 
     case WM_SETCURSOR:
@@ -1755,47 +1994,25 @@ LRESULT LyricsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_RBUTTONUP:
+        if (m_locked) return 0;
         ShowContextMenu(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         return 0;
 
+    case kAnimationFrameMessage: {
+        RenderLock lock(m_render_cs);
+        // Ignore messages that were posted before a pause, hide or seek.
+        if (!m_anim_timer_fallback && m_anim_timer && wp == m_anim_timer) {
+            m_anim_timer = 0;
+            m_next_anim_frame += kAnimationFramePeriod;
+            OnAnimTick();
+        }
+        return 0;
+    }
+
     case WM_TIMER:
         if (wp == kAnimTimerId) {
-            OnAnimTick();
-            return 0;
-        }
-        if (wp == kHoverTimerId && m_locked) {
-            POINT pt;
-            GetCursorPos(&pt);
-            RECT wr;
-            GetWindowRect(m_hwnd, &wr);
-            bool inside = PtInRect(&wr, pt);
-            if (m_unlock_btn && IsWindowVisible(m_unlock_btn)) {
-                RECT br;
-                GetWindowRect(m_unlock_btn, &br);
-                inside = inside || PtInRect(&br, pt);
-            }
-            ULONGLONG now = GetTickCount64();
-            if (inside) {
-                m_hover_leave = 0;
-                if (!m_hover_active) {
-                    m_hover_start = now;
-                    m_hover_active = true;
-                } else if (!m_btn_visible &&
-                           now - m_hover_start >= (ULONGLONG)kHoverShowMs) {
-                    ShowUnlockButton();
-                }
-            } else {
-                // Mouse left: hide the button only after the same 1 s grace
-                // period, so brief trips off the overlay don't
-                // dismiss it.
-                if (m_hover_leave == 0) {
-                    m_hover_leave = now;
-                    m_hover_active = false;
-                } else if (now - m_hover_leave >= (ULONGLONG)kHoverShowMs) {
-                    HideUnlockButton();
-                    m_hover_leave = 0;
-                }
-            }
+            RenderLock lock(m_render_cs);
+            if (m_anim_timer_fallback) OnAnimTick();
             return 0;
         }
         return DefWindowProc(m_hwnd, msg, wp, lp);
