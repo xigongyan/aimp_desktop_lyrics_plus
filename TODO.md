@@ -20,7 +20,7 @@ and release-readiness work below are not complete yet.
 ### Lyrics and playback
 
 - [x] Fall back to a local `.lrc` when a CUE entry has no usable embedded
-  lyrics, before showing the artist-title placeholder.
+  lyrics, before showing the no-lyrics message.
 - [x] Search local lyrics by both the audio filename and the sanitized
   `Artist - Title.lrc` entry name.
 - [x] Give a usable local timed `.lrc` priority over embedded lyrics while
@@ -42,8 +42,7 @@ and release-readiness work below are not complete yet.
   reports and re-anchor on the first advancing report after resume
   (implemented 2026-08-09).
 - [x] Add the locked-mode click-through foundation and a separate topmost,
-  hover-to-unlock button with a packaged icon. Its remaining placement and
-  visibility defects are tracked as a P0 hardening item below.
+  hover-to-unlock button with a packaged icon, since removed in development.
 - [x] Restyle the unlock button as a 44dp dark translucent rounded card with
   borderless neutral/hover/pressed states, background/opacity feedback, crisp
   DPI-scaled icon loading and a vector fallback. Clamp placement to the active
@@ -76,11 +75,9 @@ and release-readiness work below are not complete yet.
   ("卡顿偏移") no longer reproduces with the anchored-clock implementation.
   Real-AIMP scrolling validation passed on 2026-08-09; reopen and instrument
   reported/anchor/interpolated time only if the symptom returns.
-- [ ] Validate and harden the restyled unlock button in AIMP. Cover hover
-  delay, normal/hover/pressed appearance, leaving/re-entering the lyric window,
-  top-edge fallback, moving the overlay, DPI scaling and multiple monitors.
-  Acceptance: the button appears predictably, remains clickable and always
-  disappears after unlock or the configured leave grace period.
+- [ ] Verify the click-through lock in AIMP. Change Lock Position in
+  Preferences, apply it, and confirm the window remains locked after plugin
+  reload. Clear the same setting to restore mouse interaction.
 
 ## Phase 2 - Small v1.0.2 visual features (P1)
 
@@ -109,7 +106,7 @@ and release-readiness work below are not complete yet.
 - [x] Split the fixed-size AIMP Preferences page into localized Window, Styles
   and About tabs. Window contains display/background/window behavior; Styles
   contains font/lyric colors; About contains a localized Instructions group
-  covering the context menu, default hotkey and locked-window unlock flow,
+  covering the context menu, default hotkey and Lock Position setting,
   followed by project links. Every setting remains reachable without changing
   persistence or behavior.
 
@@ -142,13 +139,43 @@ and release-readiness work below are not complete yet.
 - [x] Confirm the release diff contains every required asset and no generated
   `build/`, local `.aimppack` or `codex-context/` content.
 
-## Deferred beyond v1.0.2
+## Development beyond v1.0.2
 
-- [ ] **v1.1.0:** Word-level lyrics. Preserve and parse enhanced-LRC
+- [x] **v1.1.0:** Word-level lyrics. Preserve and parse enhanced-LRC
   `<mm:ss[.fff]>` timestamps, map timestamps to text ranges, highlight played
-  words and add played/unplayed style configuration. Tags are intentionally
-  stripped for display in v1.0.2.
-- [ ] **v1.1.0:** Configurable lyric shadow, glow and outline width: direction,
-  colors and sizes. The current outline is a fixed 1 px vector-geometry stroke;
+  words and add played/unplayed style configuration. Verify that highlighting
+  freezes on pause, follows seeks in both directions and that ordinary
+  line-timed LRC files still display correctly. Tags are intentionally stripped
+  for display in v1.0.2.
+- [x] **v1.1.0:** Add seven glyph reveal styles for played text. Use word
+  timing when available and estimate progress from line duration for basic LRC.
+  Support separate gradient midpoints for base and played text.
+- [x] **v1.1.0:** Add separate DPI-scaled glow ranges and optional RGB
+  overrides for base and played text. When a glow color is blank, use that
+  text's fill. Round the glow and outline joins to prevent spikes.
+- [ ] **v1.1.0:** Configurable lyric shadow and outline width. The current outline is a fixed 1 px vector-geometry stroke;
   Direct2D 1.1/1.3 effect capability probing is already available for soft
   shadow/glow, with the 1.0 backend reserved for hard-shadow fallback.
+- [x] Add Gentle Rise, Crossfade, Two-Line Relay, Soft Zoom, Instant Switch
+  and Dreamy Glow. Let the display mode determine the line count and target
+  60 fps for animation. Migrate Standard to Crossfade and Vertical Scroll to
+  Gentle Rise. The Styles tab contains the lyric display and color settings.
+- [x] Fix font face selection in AIMP Preferences. Verify that selecting a
+  different face within the same family (such as Regular, Bold or Italic when
+  available) updates the rendered lyrics after Apply and persists after reopening
+  Preferences and restarting AIMP. Keep the picker label and resolve GDI font
+  aliases to the DirectWrite family, weight, style and stretch. Adjust size
+  from the Styles page.
+
+- [ ] Verify the Styles tab and font face picker in AIMP. Apply and reset
+  the new options, reopen Preferences, and restart AIMP to confirm persistence.
+  Check timed bilingual lyrics, seeking and pausing with played text highlighting,
+  and switch between all display modes while a long line is playing.
+
+- [x] Make Lock Position a Preferences-only setting. Remove the hover-to-unlock
+  window, context-menu lock toggle and packaged unlock icon. Keep the locked
+  overlay click-through.
+
+- [x] Save the overlay coordinates after dragging and restore them on startup.
+  Fall back to the default position when the saved window is off-screen.
+- [ ] Verify overlay position restoration after a complete AIMP restart.

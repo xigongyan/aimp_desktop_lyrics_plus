@@ -27,8 +27,9 @@ always-on-top window with per-line colors, gradients, outlines and smooth
   implemented.
 - Long-line panning now has seek-aware anchoring and pause/resume freezing to
   avoid the pause-time backward spring.
-- The right-click menu adds localized player controls. Locked mode is
-  click-through and has a DPI-aware, interactive hover-to-unlock button.
+- The right-click menu adds localized player controls. Locked mode passes
+  mouse clicks through the overlay. Change Lock Position on the Window tab
+  to lock or unlock the overlay.
 - AIMP Preferences now offers an optional RGB/opacity window background;
   lyric-line changes can use a pause-aware, seek-safe crossfade that is
   enabled by default and can be disabled from Window > Display. The crossfade
@@ -40,7 +41,7 @@ always-on-top window with per-line colors, gradients, outlines and smooth
 - Preferences are split into Window, Styles and About tabs to fit AIMP's
   fixed-size settings page: display/background/behavior settings are under
   Window, font/colors under Styles, and About explains the context menu,
-  default hotkey and locked-window unlock flow before the project links.
+  default hotkey and Lock Position setting before the project links.
 - CI/release packaging and English, Chinese and Russian documentation were
   expanded for the renamed `cirtuslab/aimp_desktop_lyrics` project.
 
