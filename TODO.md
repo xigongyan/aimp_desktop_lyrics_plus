@@ -179,3 +179,29 @@ and release-readiness work below are not complete yet.
 - [x] Save the overlay coordinates after dragging and restore them on startup.
   Fall back to the default position when the saved window is off-screen.
 - [ ] Verify overlay position restoration after a complete AIMP restart.
+
+## Song lyric styles
+
+- [x] Add a preferences page for named lyric styles and a searchable song selector and a separate style selector.
+- [x] Apply the assigned style when playback changes songs, with a selectable default for unassigned songs.
+- [x] Add Save Current Style As to the Styles page and persist the named styles and assignments.
+- [x] Import and export shareable style files without exposing song assignments or playback history.
+
+- [ ] Validate song catalogue enumeration and preset switching in an installed
+  AIMP instance, including restarting with saved assignments.
+
+- [x] Keep existing named styles and the default when migrating from album
+  assignments. Resolve styles at song level using each AIMP file URI.
+- [x] Load the song catalogue on demand and limit dropdown results to 60 matches.
+
+## Importable lyric effects
+
+- [x] Load the built-in display and glyph effects from the same declarative
+  format accepted by the effect import dialog.
+- [x] Store imported effects in the AIMP profile and use stable IDs in styles.
+- [x] Migrate legacy display and glyph indices from settings and style files.
+- [ ] Verify importing and selecting effects in the running AIMP interface.
+
+- [x] Export a style and its custom effects as one shareable bundle. Validate
+  dependencies before saving a standalone import and retain installed effects
+  when the same ID is imported again.
