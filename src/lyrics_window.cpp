@@ -1456,14 +1456,6 @@ void LyricsWindow::Render() {
                            m_reveal_effect);
     };
 
-    auto draw_placeholder = [&](float opacity) {
-        const auto message = OnLocalize ? OnLocalize(L"NoLyrics", L"No lyrics") : L"No lyrics";
-        const float line_height = m_theme.font_size_current * m_dpi_scale * m_theme.line_spacing;
-        const float top = (h - line_height) * 0.5f;
-        draw_outlined(message, m_fmt_current, D2D1::RectF(0.0f, top, (float)w, top + line_height),
-                      opacity);
-    };
-
     struct Placement {
         float opacity = 1.0f;
         float y = 0.0f;
@@ -1477,10 +1469,6 @@ void LyricsWindow::Render() {
     const auto center = D2D1::Point2F(w * 0.5f, h * 0.5f);
     auto draw_lyric_block = [&](int active_line, const Placement& placement) {
         if (placement.opacity <= 0.0f) return;
-        if (active_line == -1) {
-            draw_placeholder(placement.opacity);
-            return;
-        }
         if (active_line < 0 || static_cast<size_t>(active_line) >= m_lyrics.lines.size()) return;
         const float layout_width = w / placement.scale;
         const float left = (w - layout_width) * 0.5f;
@@ -1574,9 +1562,7 @@ void LyricsWindow::Render() {
         target->SetTransform(previous_transform);
     };
 
-    if (m_current_line < 0 || m_lyrics.lines.empty()) {
-        draw_placeholder(1.0f);
-    } else {
+    if (m_current_line >= 0 && !m_lyrics.lines.empty()) {
         const bool transitioning = m_line_fade_active && m_line_fade_from != kNoFadeLine;
         const float time = transitioning
             ? std::clamp(static_cast<float>(m_line_fade_elapsed_ms) / LineFadeDurationMs(), 0.0f, 1.0f)

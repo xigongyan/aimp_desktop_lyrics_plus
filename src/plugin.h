@@ -68,6 +68,7 @@ private:
 
     void EnsureWindow();
     void FetchLyrics();
+    void SyncLyricsPosition();
     // Local .lrc retry: an external plugin may drop a same-named file within
     // a few seconds of playback start, so re-check it at growing intervals.
     bool TryLoadLocalLrc(IAIMPFileInfo* fi);

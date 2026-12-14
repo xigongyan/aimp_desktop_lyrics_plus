@@ -71,11 +71,17 @@ static IAIMPString* make_str(IAIMPCore*, const wchar_t*);
 
 HRESULT WINAPI AimpLyricPlugin::Initialize(IAIMPCore* Core) {
     if (!Core) return E_POINTER;
+
+    Microsoft::WRL::ComPtr<IAIMPServicePlayer> player;
+    if (FAILED(Core->QueryInterface(IID_IAIMPServicePlayer,
+            reinterpret_cast<void**>(player.GetAddressOf()))) || !player)
+        return E_NOINTERFACE;
+
     m_core = Core;
     m_core->AddRef();
+    m_player = player.Detach();
 
     // Query services
-    m_core->QueryInterface(IID_IAIMPServicePlayer, (void**)&m_player);
     m_core->QueryInterface(IID_IAIMPServiceLyrics, (void**)&m_lyrics_svc);
     m_core->QueryInterface(IID_IAIMPServiceMessageDispatcher, (void**)&m_dispatcher);
     m_core->QueryInterface(IID_IAIMPServiceThreads, (void**)&m_threads);
@@ -209,6 +215,9 @@ void AimpLyricPlugin::EnsureWindow() {
         m_window = nullptr;
         return;
     }
+    m_window->OnLocalize = [this](const wchar_t* key, const wchar_t* fb) {
+        return Tr(key, fb);
+    };
     LoadAimpConfig(true);
     if (m_player && m_window)
         m_window->SetPlaying(m_player->GetState() == AIMP_PLAYER_STATE_PLAYING);
@@ -245,14 +254,12 @@ void AimpLyricPlugin::EnsureWindow() {
         }
         }
     };
-    m_window->OnLocalize = [this](const wchar_t* key, const wchar_t* fb) {
-        return Tr(key, fb);
-    };
     m_window->OnVisibilityChanged = [this]() {
         UpdateMenuChecked();
         SaveAimpConfig();   // remember Ctrl+D / menu / close toggles
     };
     m_window_created = true;
+    if (m_window->IsVisible()) FetchLyrics();
 }
 
 void AimpLyricPlugin::MaybeShowWin7PlatformUpdatePrompt() {
@@ -968,6 +975,12 @@ static void LogLyric(const std::wstring& msg) {
 }
 #endif
 
+void AimpLyricPlugin::SyncLyricsPosition() {
+    double position = 0;
+    if (m_window && m_player && SUCCEEDED(m_player->GetPosition(&position)))
+        m_window->SetPosition(static_cast<int>(position * 1000.0), true);
+}
+
 void CALLBACK AimpLyricPlugin::OnLyricsReceived(IAIMPLyrics* Lyrics, void* UserData) {
     auto* self = static_cast<AimpLyricPlugin*>(UserData);
     if (!self || !self->m_window) return;
@@ -988,27 +1001,34 @@ void CALLBACK AimpLyricPlugin::OnLyricsReceived(IAIMPLyrics* Lyrics, void* UserD
         }
     }
 
+    if (applied) {
+        self->SyncLyricsPosition();
+        return;
+    }
     // A timed local LRC can still arrive while the service request is pending.
-    if (!applied) {
+    {
         IAIMPFileInfo* fi = nullptr;
         if (self->m_player && SUCCEEDED(self->m_player->GetInfo(&fi)) && fi) {
             const bool loaded = self->TryLoadLocalLrc(fi);
             fi->Release();
-            if (loaded) return;
+            if (loaded) {
+                self->SyncLyricsPosition();
+                return;
+            }
         }
         self->m_window->SetLyrics(LyricData{});
     }
 }
 
 void AimpLyricPlugin::FetchLyrics() {
-    if (!m_player) return;
+    if (!m_player || !m_window) return;
     CancelLrcReload();
 
     IAIMPFileInfo* fi = nullptr;
     if (FAILED(m_player->GetInfo(&fi)) || !fi) {
         ApplySongStyle({});
         // Cannot get the current track - clear stale lyrics immediately.
-        if (m_window) m_window->SetLyrics(LyricData{});
+        m_window->SetLyrics(LyricData{});
         return;
     }
 
@@ -1022,6 +1042,7 @@ void AimpLyricPlugin::FetchLyrics() {
     // schedule (see CheckLrcReload).
     if (TryLoadLocalLrc(fi)) {
         fi->Release();
+        SyncLyricsPosition();
         return;
     }
 
@@ -1040,6 +1061,7 @@ void AimpLyricPlugin::FetchLyrics() {
     if (emb_state == 1) {
         LogLyric(L"embedded: applied (synced)");
         fi->Release();
+        SyncLyricsPosition();
         ScheduleLrcReload();   // a late local .lrc still has priority
         return;
     }
@@ -1052,13 +1074,14 @@ void AimpLyricPlugin::FetchLyrics() {
         LogLyric(L"embedded: plain-text fallback applied, lines=" +
                  std::to_wstring(embedded_plain.lines.size()));
         fi->Release();
+        SyncLyricsPosition();
         ScheduleLrcReload();
         return;
     }
 
     // 4) Fallback: AIMP lyrics service
     if (m_lyrics_svc) {
-        HRESULT hr = m_lyrics_svc->Get(fi, 0, OnLyricsReceived, this, nullptr);
+        const HRESULT hr = m_lyrics_svc->Get(fi, 0, OnLyricsReceived, this, nullptr);
         LogLyric(L"service: requested, hr=" + std::to_wstring((long)hr));
     }
 
@@ -1192,8 +1215,8 @@ void WINAPI AimpLyricPlugin::OnExecute(IUnknown* /*Data*/) {
     if (m_window->IsVisible()) {
         m_window->Hide();
     } else {
-        m_window->Show();
         FetchLyrics();
+        m_window->Show();
     }
     UpdateMenuChecked();
 }
@@ -1213,6 +1236,18 @@ AimpLyricPlugin::~AimpLyricPlugin() {
 extern "C" __declspec(dllexport)
 HRESULT WINAPI AIMPPluginGetHeader(IAIMPPlugin** Header) {
     if (!Header) return E_POINTER;
+    *Header = nullptr;
+
+    // AIMP's standalone tools share the player's plugin directory.
+    wchar_t path[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (length > 0 && length < MAX_PATH) {
+        const auto* separator = wcsrchr(path, L'\\');
+        const auto* executable = separator ? separator + 1 : path;
+        if (_wcsicmp(executable, L"AIMPate.exe") == 0 || _wcsicmp(executable, L"AIMPac.exe") == 0)
+            return E_NOINTERFACE;
+    }
+
     *Header = new AimpLyricPlugin();
     return *Header ? S_OK : E_OUTOFMEMORY;
 }
