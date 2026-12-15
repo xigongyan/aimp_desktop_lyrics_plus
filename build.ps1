@@ -2,7 +2,7 @@ param(
     [string]$RepoRoot = $PSScriptRoot,
     [string]$SdkUrl = 'https://aimp.ru/?do=download.file&id=15',
     [string]$SdkZip = $null,
-    [string]$AimppackName = 'aimp_desktop_lyrics_plus.aimppack',
+    [string]$SdkDir,
     [switch]$SkipSdk
 )
 
@@ -33,13 +33,17 @@ if (-not $SkipSdk) {
     }
 }
 
-if (-not (Test-Path (Join-Path $sdkRoot 'Cpp'))) {
-    throw "AIMP SDK C++ headers not found under '$sdkRoot'. Use -SdkZip or -SkipSdk to point at an existing SDK."
+if (-not $SdkDir) {
+    $SdkDir = Join-Path $sdkRoot 'Cpp'
 }
+if (-not (Test-Path -LiteralPath (Join-Path $SdkDir 'apiCore.h'))) {
+    throw "AIMP SDK C++ headers not found under '$SdkDir'."
+}
+$SdkDir = (Resolve-Path -LiteralPath $SdkDir).Path
 
 $buildDir = Join-Path $RepoRoot 'build'
 Write-Host 'Configuring CMake ...'
-cmake -S $RepoRoot -B $buildDir -A x64
+cmake -S $RepoRoot -B $buildDir -A x64 "-DAIMP_SDK_DIR=$SdkDir"
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)" }
 
 Write-Host 'Building (Release) ...'
@@ -77,7 +81,7 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\simplified_chinese.lng') -Des
 Copy-Item -LiteralPath $dll -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\manifest.xml') -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll.manifest')
 
-$outPack = Join-Path $RepoRoot $AimppackName
+$outPack = Join-Path $RepoRoot 'aimp_desktop_lyrics_plus.aimppack'
 if (Test-Path $outPack) {
     Remove-Item -LiteralPath $outPack -Force
 }

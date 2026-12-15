@@ -209,11 +209,10 @@ private:
     IAIMPUIWinControl* m_gb_color = nullptr;  // GroupBox (Styles)
     IAIMPUIWinControl* m_gb_window = nullptr; // GroupBox (Background)
     IAIMPUIWinControl* m_gb_window_behavior = nullptr; // GroupBox (Window behavior)
-    IAIMPUIWinControl* m_gb_about = nullptr; // GroupBox (usage instructions)
-    IAIMPUIWinControl* m_lbl_about = nullptr; // Label (localized usage instructions)
+    IAIMPUIWinControl* m_gb_about = nullptr; // GroupBox (acknowledgements)
+    IAIMPUIWinControl* m_lbl_about = nullptr; // Label (acknowledgements)
     IAIMPUIWinControl* m_row_footer = nullptr;  // Panel (footer links row)
     IAIMPUIWinControl* m_lbl_src   = nullptr;  // Label (Source Code link)
-    IAIMPUIWinControl* m_lbl_issue = nullptr;  // Label (Issue Report link)
 
     // Event adapters
     ChangeEvents m_evt_font, m_evt_opacity, m_evt_opacity_next;

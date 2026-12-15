@@ -92,7 +92,7 @@ OptionsFrame::~OptionsFrame() {
     rel((IUnknown**)&m_gb_about);
     rel((IUnknown**)&m_lbl_about);
     rel((IUnknown**)&m_row_footer);
-    rel((IUnknown**)&m_lbl_src); rel((IUnknown**)&m_lbl_issue);
+    rel((IUnknown**)&m_lbl_src);
     rel((IUnknown**)&m_tab_window); rel((IUnknown**)&m_tab_styles);
     rel((IUnknown**)&m_display_mode);
     rel((IUnknown**)&m_highlight);
@@ -1121,6 +1121,8 @@ void OptionsFrame::RunSongStyleAction(int action) {
     }
 }
 
+static constexpr wchar_t kAboutSourceUrl[] = L"https://github.com/xigongyan/aimp_desktop_lyrics_plus";
+
 void OptionsFrame::ApplyLocalization() {
     LocalizeSongStyles();
     auto set_caption = [&](IAIMPUIWinControl* ctl, int prop,
@@ -1143,7 +1145,7 @@ void OptionsFrame::ApplyLocalization() {
     set_caption(m_gb_window_behavior, AIMPUI_GROUPBOX_PROPID_CAPTION,
                 L"GroupWindowBehavior", L"Window Behavior");
     set_caption(m_gb_about, AIMPUI_GROUPBOX_PROPID_CAPTION,
-                L"GroupInstructions", L"Instructions");
+                L"GroupAcknowledgements", L"Acknowledgements");
     if (m_lbl_size) m_lbl_size->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
         S(Tr(L"SizeLabel", L"Size").c_str()));
     if (m_lbl_opacity) m_lbl_opacity->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
@@ -1168,26 +1170,12 @@ void OptionsFrame::ApplyLocalization() {
         set_caption(m_lyric_colors[i].label, AIMPUI_LABEL_PROPID_TEXT, color_keys[i], color_labels[i]);
     for (auto* label : m_gradient_labels)
         set_caption(label, AIMPUI_LABEL_PROPID_TEXT, L"GlyphMidpoint", L"Midpoint (%)");
-    if (m_lbl_about) {
-        std::wstring about = Tr(
-            L"AboutDescription",
-            L"AIMP Desktop Lyrics Plus displays synchronized lyrics in a customizable desktop overlay.");
-        about += L"\r\n" + Tr(
-            L"AboutContextMenu",
-            L"Right-click the lyrics window for playback controls and plugin settings.");
-        about += L"\r\n" + Tr(
-            L"AboutHotkey",
-            L"Press Ctrl+D to show or hide desktop lyrics.");
-        about += L"\r\n" + Tr(
-            L"AboutLockSettings",
-            L"To lock or unlock the lyrics window, change Lock Position in the Window tab.");
-        m_lbl_about->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
-                                      S(about.c_str()));
+    set_caption(m_lbl_about, AIMPUI_LABEL_PROPID_TEXT, L"AboutAcknowledgements",
+        L"Thank you to 0x114514BB for creating the original AIMP desktop lyrics plugin.");
+    if (m_lbl_src) {
+        const auto source = Tr(L"LinkSourceCode", L"Source Code");
+        m_lbl_src->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, S(source.c_str()));
     }
-    if (m_lbl_src) m_lbl_src->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
-        S(Tr(L"LinkSourceCode", L"Source Code").c_str()));
-    if (m_lbl_issue) m_lbl_issue->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
-        S(Tr(L"LinkIssue", L"Issue Report").c_str()));
 
     RebuildSchemeItems();
     UpdateFontCaption();
@@ -1758,15 +1746,15 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         profile_row->Release();
     }
 
-    // ---- About tab: usage instructions followed by project links ----
-    auto* gb_about = add_gb(m_tab_about, L"GroupInstructions", L"Instructions",
+    // ---- About tab ----
+    auto* gb_about = add_gb(m_tab_about, L"GroupAcknowledgements", L"Acknowledgements",
                             &m_gb_about);
     if (gb_about) {
         m_ui_svc->CreateControl(m_form, gb_about, S(L"about_description"),
                                 nullptr, IID_IAIMPUILabel,
                                 (void**)&m_lbl_about);
         if (m_lbl_about) {
-            top_ctl(m_lbl_about, 340, 140);
+            top_ctl(m_lbl_about, 340, 42);
             m_lbl_about->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
             m_lbl_about->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT,
                                          AIMPUI_ALIGN_NEAR);
@@ -1779,7 +1767,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         m_ui_svc->CreateControl(m_form, row_footer, S(L"link_src"), nullptr,
                                 IID_IAIMPUILabel, (void**)&m_lbl_src);
         if (m_lbl_src) {
-            left_ctl(m_lbl_src, 110, 20, 0, 2);
+            left_ctl(m_lbl_src, 100, 20, 0, 2);
             m_lbl_src->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT,
                                        AIMPUI_ALIGN_CENTER);
             m_lbl_src->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTCOLOR,
@@ -1787,20 +1775,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             m_lbl_src->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTSTYLE,
                                        AIMPUI_FLAGS_FONT_UNDERLINE);
             m_lbl_src->SetValueAsObject(AIMPUI_LABEL_PROPID_URL,
-                S(L"https://github.com/cirtuslab/aimp_desktop_lyrics"));
-        }
-        m_ui_svc->CreateControl(m_form, row_footer, S(L"link_issue"), nullptr,
-                                IID_IAIMPUILabel, (void**)&m_lbl_issue);
-        if (m_lbl_issue) {
-            left_ctl(m_lbl_issue, 100, 20, 12, 2);
-            m_lbl_issue->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT,
-                                         AIMPUI_ALIGN_CENTER);
-            m_lbl_issue->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTCOLOR,
-                                         0xFF0000);   // blue
-            m_lbl_issue->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTSTYLE,
-                                         AIMPUI_FLAGS_FONT_UNDERLINE);
-            m_lbl_issue->SetValueAsObject(AIMPUI_LABEL_PROPID_URL,
-                S(L"https://github.com/cirtuslab/aimp_desktop_lyrics/issues"));
+                S(kAboutSourceUrl));
         }
     }
 
@@ -1842,7 +1817,7 @@ void OptionsFrame::DestroyFrame() {
     rel((IUnknown**)&m_gb_about);
     rel((IUnknown**)&m_lbl_about);
     rel((IUnknown**)&m_row_footer);
-    rel((IUnknown**)&m_lbl_src); rel((IUnknown**)&m_lbl_issue);
+    rel((IUnknown**)&m_lbl_src);
     rel((IUnknown**)&m_tab_window); rel((IUnknown**)&m_tab_styles);
     rel((IUnknown**)&m_display_mode);
     rel((IUnknown**)&m_highlight);

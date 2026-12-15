@@ -15,7 +15,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      AIMPPACK_NAME: ${{ startsWith(github.ref_name, 'v') && format('aimp_desktop_lyrics_plus_{0}.aimppack', github.ref_name) || 'aimp_desktop_lyrics_plus.aimppack' }}
+      AIMPPACK_NAME: aimp_desktop_lyrics_plus.aimppack
 
     steps:
       - name: Checkout
@@ -23,7 +23,7 @@ jobs:
 
       - name: Build and package .aimppack
         shell: pwsh
-        run: ./build.ps1 -AimppackName "$env:AIMPPACK_NAME"
+        run: ./build.ps1
 
       - name: Upload .aimppack artifact
         uses: actions/upload-artifact@v5
