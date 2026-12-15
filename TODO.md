@@ -205,3 +205,18 @@ and release-readiness work below are not complete yet.
 - [x] Export a style and its custom effects as one shareable bundle. Validate
   dependencies before saving a standalone import and retain installed effects
   when the same ID is imported again.
+
+## 粒子效果
+
+- [x] 为显示模式效果包增加可选的余烬粒子参数。
+- [x] 让旧句退场时生成火星，随转场时钟飘散、缩小并淡出。
+- [x] 验证旧效果包兼容、参数序列化、暂停和跳播行为。
+- [x] 为《世末歌者 · 余烬》导出含粒子的样式一体包。
+- [ ] 在运行中的 AIMP 中复核余烬粒子的观感与显示位置。
+
+## Lua 图片绘制
+
+- [ ] 支持效果包携带 PNG 图片，并通过资源 ID 在 Lua 中引用。
+- [ ] 提供图片绘制接口，支持位置、尺寸、透明度和旋转，可用于换句及单字染色。
+- [ ] 通过 Direct2D 解码并缓存贴图，限制图片尺寸和资源总量，处理缺失或损坏的图片。
+- [ ] 导出样式一体包时一并携带所引用的图片，验证导入、导出及旧效果包兼容性。
