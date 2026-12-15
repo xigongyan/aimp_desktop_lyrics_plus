@@ -109,7 +109,7 @@
     {
       "kind": "display",
       "id": "wanling.violet-collapse-shards",
-      "name": "碎片坍缩",
+      "name": "紫星夜 · 星屑归夜",
       "translation_key": "-",
       "duration_ms": 620,
       "layout": "single",
@@ -131,7 +131,7 @@
     {
       "kind": "reveal",
       "id": "wanling.violet-fivepoint-stars",
-      "name": "群星闪烁",
+      "name": "紫星夜 · 紫星初明",
       "translation_key": "-",
       "mask": "fade",
       "dx": 1,

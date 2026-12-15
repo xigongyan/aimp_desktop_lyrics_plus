@@ -109,7 +109,7 @@
     {
       "kind": "display",
       "id": "worldend.lua-ember-drift",
-      "name": "余火飘散",
+      "name": "余烬 · 残火归尘",
       "translation_key": "-",
       "duration_ms": 560,
       "layout": "single",
@@ -130,7 +130,7 @@
     {
       "kind": "reveal",
       "id": "worldend.lua-ember-dye",
-      "name": "火痕渗色",
+      "name": "余烬 · 余温入字",
       "translation_key": "-",
       "mask": "radial",
       "dx": 1,

@@ -109,7 +109,7 @@
     {
       "kind": "display",
       "id": "liuguang.crossfade-butterfly-particles",
-      "name": "冰碟翩跃",
+      "name": "流光 · 冰蝶逐光",
       "translation_key": "-",
       "duration_ms": 180,
       "layout": "single",
@@ -130,7 +130,7 @@
     {
       "kind": "reveal",
       "id": "liuguang.soft-edge-fourstar-particles",
-      "name": "金芒迸发",
+      "name": "流光 · 金芒点字",
       "translation_key": "-",
       "mask": "linear",
       "dx": 1,

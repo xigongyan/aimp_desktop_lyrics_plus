@@ -109,7 +109,7 @@
     {
       "kind": "display",
       "id": "luoxue.hex-snowfall",
-      "name": "细雪缓落",
+      "name": "落雪 · 碎雪入夜",
       "translation_key": "-",
       "duration_ms": 760,
       "layout": "single",
@@ -130,7 +130,7 @@
     {
       "kind": "reveal",
       "id": "luoxue.snow-softedge",
-      "name": "雪夜渐明",
+      "name": "落雪 · 雪映微光",
       "translation_key": "-",
       "mask": "linear",
       "dx": 1,

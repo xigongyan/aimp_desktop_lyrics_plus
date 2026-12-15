@@ -30,6 +30,12 @@
       "name": "黑闪",
       "file": "黑闪.aimplbundle",
       "description": "冲击换句与黑芯红边飞电。"
+    },
+    {
+      "id": "jade-flute",
+      "name": "玉人吹箫",
+      "file": "玉人吹箫.aimplbundle",
+      "description": "为《不待月》设计，月白斜切染色、水映换句与青竹叶影。"
     }
   ]
 }

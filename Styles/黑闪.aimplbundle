@@ -104,7 +104,7 @@
     {
       "kind": "display",
       "id": "blackflash.line-impact.v5",
-      "name": "黑闪 · 冲击",
+      "name": "黑闪 · 断势余雷",
       "translation_key": "-",
       "duration_ms": 145,
       "layout": "single",
@@ -125,7 +125,7 @@
     {
       "kind": "reveal",
       "id": "blackflash.spark-impact.v5",
-      "name": "黑闪 · 飞电",
+      "name": "黑闪 · 破斩飞电",
       "translation_key": "-",
       "mask": "linear",
       "dx": 1,
