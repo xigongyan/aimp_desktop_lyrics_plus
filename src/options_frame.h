@@ -11,6 +11,7 @@
 #include "apiOptions.h"
 
 #include "song_styles.h"
+#include <filesystem>
 #include <functional>
 
 class AimpLyricPlugin;
@@ -75,6 +76,10 @@ private:
     void SyncSongAssignment();
     void ReleaseSongStyleControls();
     void RunSongStyleAction(int action);
+    void ImportSongStyles(HWND owner);
+    void ImportSongStyleFiles(HWND owner, std::vector<std::filesystem::path> paths);
+    static LRESULT CALLBACK SongStyleDropProc(HWND window, UINT message, WPARAM wp,
+                                             LPARAM lp, UINT_PTR subclass, DWORD_PTR context);
     bool SaveNamedStyle(std::wstring name, const LyricTheme& theme, const EffectRegistry* effects = nullptr);
     void EditStyle(const std::wstring& name, const LyricTheme& theme);
     void LocalizeSongStyles();
@@ -85,9 +90,6 @@ private:
     void DeleteEffect(EffectKind kind);
     void UpdateEffectsEnabled();
     void ApplyEffects(LyricTheme& theme);
-    void OnSchemeChanged();
-    void MarkCustomScheme();
-    void RebuildSchemeItems();
     // Sets localized captions on all controls.
     void ApplyLocalization();
     // Shows the selected font family on the button.
@@ -97,9 +99,9 @@ private:
     void RefreshColorInputs();
     struct ColorInput;
     void RefreshColorInput(ColorInput& input);
-    void OnColorInputChanged(ColorInput& input, bool updates_scheme);
+    void OnColorInputChanged(ColorInput& input);
     void CreateColorInput(IAIMPUIWinControl* parent, const wchar_t* name,
-                          ColorInput& input, bool updates_scheme, int edit_width, int left_margin = 0);
+                          ColorInput& input, int edit_width, int left_margin = 0);
     // Shows the slider value as a percentage label ("60%").
     void UpdateOpacityLabel();
     // Same for the second (upcoming) line's opacity slider.
@@ -125,6 +127,9 @@ private:
     IAIMPUITabSheet*    m_tab_window = nullptr;
     IAIMPUITabSheet*    m_tab_styles = nullptr;
     IAIMPUITabSheet*    m_tab_song_styles = nullptr;
+    IAIMPUIWinControl* m_song_style_drop_zone = nullptr;
+    IAIMPUILabel* m_song_style_drop_label = nullptr;
+    HWND m_song_style_drop_window = nullptr;
     IAIMPUIWinControl* m_song_style_controls[15] = {};
     ChangeEvents m_song_style_events[15];
     std::vector<SongEntry> m_songs;
@@ -202,8 +207,6 @@ private:
     IAIMPUIWinControl* m_row_background_opacity = nullptr; // Panel (background opacity)
     IAIMPUIWinControl* m_lbl_background_opacity = nullptr;
     IAIMPUIWinControl* m_lbl_background_opacity_val = nullptr;
-    IAIMPUIWinControl* m_row_scheme = nullptr;       // Panel (preset scheme combo row)
-    IAIMPUIWinControl* m_combo_scheme = nullptr;     // ComboBox (color scheme)
     IAIMPUIWinControl* m_gb_font  = nullptr;  // GroupBox (Font)
     IAIMPUIWinControl* m_gb_disp  = nullptr;  // GroupBox (Display)
     IAIMPUIWinControl* m_gb_color = nullptr;  // GroupBox (Styles)
@@ -220,11 +223,9 @@ private:
     ChangeEvents m_evt_font_btn;
     ChangeEvents m_evt_show_background;
     ChangeEvents m_evt_background_opacity;
-    ChangeEvents m_evt_scheme;
 
     std::wstring  m_font_name  = L"\u5FAE\u8F6F\u96C5\u9ED1"; // Microsoft YaHei
     std::wstring m_font_face_label;
     DWRITE_FONT_STYLE m_font_style = DWRITE_FONT_STYLE_NORMAL;
     DWRITE_FONT_WEIGHT m_font_weight = DWRITE_FONT_WEIGHT_REGULAR;
-    int           m_scheme_index = kLyricCustomIndex;  // selected scheme
 };

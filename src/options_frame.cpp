@@ -1,5 +1,7 @@
 #include "options_frame.h"
+#include <commctrl.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <filesystem>
 #include <wrl/client.h>
 #include "font_dialog.h"
@@ -24,6 +26,8 @@ const LyricColorPreset kLyricColorPresets[] = {
 const int kLyricPresetCount = 6;
 
 namespace {
+constexpr UINT_PTR kSongStyleDropSubclass = 1;
+
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
     DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle
@@ -84,7 +88,6 @@ OptionsFrame::~OptionsFrame() {
     rel((IUnknown**)&m_row_background); rel((IUnknown**)&m_row_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity_val);
-    rel((IUnknown**)&m_row_scheme); rel((IUnknown**)&m_combo_scheme);
     rel((IUnknown**)&m_gb_font); rel((IUnknown**)&m_gb_disp);
     rel((IUnknown**)&m_gb_color);
     rel((IUnknown**)&m_gb_window);
@@ -256,11 +259,11 @@ void OptionsFrame::RefreshColorInput(ColorInput& input) {
 }
 
 void OptionsFrame::CreateColorInput(IAIMPUIWinControl* parent, const wchar_t* name,
-                                    ColorInput& input, bool updates_scheme, int edit_width,
+                                    ColorInput& input, int edit_width,
                                     int left_margin) {
     IAIMPString* edit_id = S((std::wstring(name) + L"_rgb").c_str());
-    input.events.cb = [this, &input, updates_scheme](IUnknown*) {
-        OnColorInputChanged(input, updates_scheme);
+    input.events.cb = [this, &input](IUnknown*) {
+        OnColorInputChanged(input);
     };
     m_ui_svc->CreateControl(m_form, parent, edit_id, &input.events,
                             IID_IAIMPUIEdit, (void**)&input.edit);
@@ -271,7 +274,7 @@ void OptionsFrame::CreateColorInput(IAIMPUIWinControl* parent, const wchar_t* na
     }
 }
 
-void OptionsFrame::OnColorInputChanged(ColorInput& input, bool updates_scheme) {
+void OptionsFrame::OnColorInputChanged(ColorInput& input) {
     if (m_refreshing_color_inputs || !input.edit) return;
     IAIMPString* text = nullptr;
     input.edit->GetValueAsObject(AIMPUI_BASEEDIT_PROPID_TEXT, IID_IAIMPString, (void**)&text);
@@ -291,7 +294,6 @@ void OptionsFrame::OnColorInputChanged(ColorInput& input, bool updates_scheme) {
                    color.b == input.color.b && color.a == input.color.a))
         return;
     input.color = color;
-    if (updates_scheme) MarkCustomScheme();
     NotifyChanged();
 }
 
@@ -364,7 +366,7 @@ LyricTheme OptionsFrame::ReadStyle() {
                 AIMPUI_SPINEDIT_PROPID_VALUE, &v)))
             *midpoints[i] = std::clamp(v, 1, 99);
     }
-    t.color_scheme = m_scheme_index;
+    t.color_scheme = kLyricCustomIndex;
     if (m_show_background && SUCCEEDED(m_show_background->GetValueAsInt32(
             AIMPUI_CHECKBOX_PROPID_STATE, &v)))
         t.background_enabled = (v != 0);
@@ -387,12 +389,10 @@ LyricTheme OptionsFrame::ReadStyle() {
         t.outline_next.a = t.text_next.a * 0.75f;
     }
     ApplyEffects(t);
-    if (t.color_scheme == kLyricCustomIndex) {
-        t.custom_text_current = t.text_current;
-        t.custom_text_current_end = t.text_current_end;
-        t.custom_text_next = t.text_next;
-        t.custom_text_next_end = t.text_next_end;
-    }
+    t.custom_text_current = t.text_current;
+    t.custom_text_current_end = t.text_current_end;
+    t.custom_text_next = t.text_next;
+    t.custom_text_next_end = t.text_next_end;
     return t;
 }
 
@@ -481,67 +481,7 @@ void OptionsFrame::InitStyleControls(const LyricTheme& t) {
     m_font_style = t.font_style;
     m_font_face_label = t.font_face_label;
     InitEffects(t);
-    // Restore the color scheme combo; set the index first so the change
-    // event (if any) recognizes it as a programmatic re-set.
-    m_scheme_index = (std::max)(0, (std::min)(kLyricCustomIndex, t.color_scheme));
-    if (m_combo_scheme)
-        m_combo_scheme->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, m_scheme_index);
     UpdateFontCaption();
-}
-
-// Preset schemes set both playback palettes to the same gradient.
-void OptionsFrame::OnSchemeChanged() {
-    if (!m_combo_scheme) return;
-    int sel = 0;
-    if (FAILED(m_combo_scheme->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &sel))) return;
-    // The combo can report -1 while it is being rebuilt (Clear/Add); never
-    // index the preset array with an invalid selection.
-    if (sel < 0 || sel > kLyricCustomIndex) return;
-    if (sel == m_scheme_index) return;   // programmatic re-set (InitControls/Reset)
-    m_scheme_index = sel;
-    if (sel < kLyricPresetCount) {
-        const LyricColorPreset& p = kLyricColorPresets[sel];
-        m_lyric_colors[0].color = m_lyric_colors[3].color = p.color1;
-        m_lyric_colors[1].color = m_lyric_colors[4].color = p.color2;
-    } else {
-        const LyricTheme& t = m_editor_source;
-        m_lyric_colors[0].color = t.custom_text_current;
-        m_lyric_colors[1].color = t.custom_text_current_end;
-        m_lyric_colors[3].color = t.custom_text_next;
-        m_lyric_colors[4].color = t.custom_text_next_end;
-    }
-    RefreshColorInputs();
-    NotifyChanged();
-}
-
-// A manual color pick deviates from the preset -> switch to "Custom" so the
-// user's palette is saved as a custom scheme.
-void OptionsFrame::MarkCustomScheme() {
-    m_scheme_index = kLyricCustomIndex;
-    if (m_combo_scheme)
-        m_combo_scheme->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, kLyricCustomIndex);
-}
-
-// (Re)populates the scheme combo with localized preset names, preserving the
-// current selection. Used at creation and on language change.
-void OptionsFrame::RebuildSchemeItems() {
-    if (!m_combo_scheme) return;
-    auto* cb = (IAIMPUIBaseComboBox*)m_combo_scheme;
-    int idx = 0;
-    m_combo_scheme->GetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, &idx);
-    cb->Clear();
-    for (int i = 0; i < kLyricPresetCount; ++i) {
-        wchar_t key[24];
-        swprintf(key, 24, L"ColorScheme%d", i);
-        IAIMPString* s = S(Tr(key, kLyricColorPresets[i].name).c_str());
-        cb->Add(s, 0);
-        s->Release();
-    }
-    IAIMPString* custom = S(Tr(L"ColorSchemeCustom", L"Custom").c_str());
-    cb->Add(custom, 0);
-    custom->Release();
-    if (idx < 0 || idx > kLyricCustomIndex) idx = m_scheme_index;
-    cb->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, idx);
 }
 
 // Applies translated captions to every control.
@@ -751,6 +691,15 @@ void OptionsFrame::UpdateEffectsEnabled() {
 }
 
 void OptionsFrame::ReleaseSongStyleControls() {
+    if (m_song_style_drop_window) {
+        DragAcceptFiles(m_song_style_drop_window, FALSE);
+        RemoveWindowSubclass(m_song_style_drop_window, SongStyleDropProc, kSongStyleDropSubclass);
+        m_song_style_drop_window = nullptr;
+    }
+    if (m_song_style_drop_label) m_song_style_drop_label->Release();
+    m_song_style_drop_label = nullptr;
+    if (m_song_style_drop_zone) m_song_style_drop_zone->Release();
+    m_song_style_drop_zone = nullptr;
     for (auto*& control : m_song_style_controls) {
         if (control) control->Release();
         control = nullptr;
@@ -773,6 +722,11 @@ void OptionsFrame::LocalizeSongStyles() {
         text->Release();
     };
     caption(m_tab_song_styles, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabSongStyles", L"Song Styles");
+    if (m_song_style_drop_label) {
+        auto* text = S(Tr(L"StyleImportDropHint", L"Drop lyric style and effect files here").c_str());
+        m_song_style_drop_label->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
+        text->Release();
+    }
     for (int i = 0; i < static_cast<int>(std::size(kSongCaptions)); ++i) {
         const auto& info = kSongCaptions[i];
         if (!info.key) continue;
@@ -1040,6 +994,12 @@ void OptionsFrame::RunSongStyleAction(int action) {
         return;
     }
 
+    if (action == ImportStyle) {
+        ImportSongStyles(owner);
+        return;
+    }
+    if (action != ExportStyle) return;
+
     const auto check_effects = [&](const LyricTheme& theme, const EffectRegistry& registry) {
         const auto missing = MissingStyleEffects(theme, registry);
         if (missing.empty()) return true;
@@ -1057,68 +1017,193 @@ void OptionsFrame::RunSongStyleAction(int action) {
     dialog.lpstrFile = path;
     dialog.nMaxFile = static_cast<DWORD>(std::size(path));
     dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-    if (action == ImportStyle) {
-        dialog.lpstrFilter =
-            L"AIMP Lyric Files\0*.aimplbundle;*.aimplstyle;*.aimpleffects\0"
-            L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
-            L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0"
-            L"Effect Pack (*.aimpleffects)\0*.aimpleffects\0\0";
-        dialog.Flags |= OFN_FILEMUSTEXIST;
-        if (!GetOpenFileNameW(&dialog)) return;
-        if (_wcsicmp(std::filesystem::path(path).extension().c_str(), L".aimpleffects") == 0) {
-            std::wstring reason;
-            if (m_plugin->ImportEffects(path, std::nullopt, reason)) LocalizeEffects();
-            else MessageBoxW(owner, reason.c_str(), title.c_str(), MB_OK | MB_ICONERROR);
-            return;
+    const auto& theme = styles.themes.at(name);
+    const auto& effects = m_lyrics->GetEffects();
+    if (!check_effects(theme, effects)) return;
+    dialog.lpstrFilter = L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
+                         L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0\0";
+    dialog.lpstrDefExt = L"aimplbundle";
+    dialog.Flags |= OFN_OVERWRITEPROMPT;
+    if (!GetSaveFileNameW(&dialog)) return;
+    const auto extension = std::filesystem::path(path).extension();
+    const bool standalone = _wcsicmp(extension.c_str(), L".aimplstyle") == 0 ||
+        (dialog.nFilterIndex == 2 && _wcsicmp(extension.c_str(), L".aimplbundle") != 0);
+    const bool saved = standalone ? ExportSongStyle(path, name, theme) :
+        ExportSongStyleBundle(path, name, theme, effects.Dependencies(theme.display_mode, theme.glyph_reveal));
+    if (!saved) error(L"StyleExportFailed", L"Could not write the style file.");
+}
+
+void OptionsFrame::ImportSongStyles(HWND owner) {
+    const auto title = Tr(L"TabSongStyles", L"Song Styles");
+    std::vector<wchar_t> buffer(65536);
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrFile = buffer.data();
+    dialog.nMaxFile = static_cast<DWORD>(buffer.size());
+    dialog.lpstrFilter =
+        L"AIMP Lyric Files\0*.aimplbundle;*.aimpbundle;*.aimplstyle;*.aimpleffects\0"
+        L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
+        L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0"
+        L"Effect Pack (*.aimpleffects)\0*.aimpleffects\0\0";
+    dialog.nFilterIndex = 1;
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST |
+                   OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
+    if (!GetOpenFileNameW(&dialog)) {
+        if (CommDlgExtendedError() != 0)
+            MessageBoxW(owner, Tr(L"StyleImportSelectionFailed",
+                L"Could not open the selection. Try selecting fewer files.").c_str(),
+                title.c_str(), MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    const std::wstring first(buffer.data());
+    const wchar_t* next = buffer.data() + first.size() + 1;
+    std::vector<std::filesystem::path> paths;
+    if (!*next) {
+        paths.emplace_back(first);
+    } else {
+        const std::filesystem::path directory(first);
+        while (*next) {
+            const std::wstring filename(next);
+            paths.push_back(directory / filename);
+            next += filename.size() + 1;
         }
-        std::wstring imported_name;
-        LyricTheme imported;
-        EffectPack pack;
-        if (!ImportSongStyleBundle(path, imported_name, imported, pack)) {
-            error(L"StyleImportFailed", L"Could not read this AIMP lyric style or bundle.");
-            return;
-        }
-        auto registry = m_lyrics->GetEffects();
-        std::wstring reason;
-        if (!registry.Add(pack, &reason)) {
-            MessageBoxW(owner, reason.c_str(), title.c_str(), MB_OK | MB_ICONERROR);
-            return;
-        }
-        if (!check_effects(imported, registry)) return;
-        const auto& previous = m_lyrics->GetEffects().Imported();
-        const bool added = registry.Imported().displays.size() != previous.displays.size() ||
-                           registry.Imported().reveals.size() != previous.reveals.size();
-        if (SaveNamedStyle(std::move(imported_name), imported, added ? &registry : nullptr)) {
-            Microsoft::WRL::ComPtr<IDWriteFactory> factory;
-            Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
-            UINT32 index = 0;
-            BOOL found = FALSE;
-            if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                    reinterpret_cast<IUnknown**>(factory.GetAddressOf()))) &&
-                SUCCEEDED(factory->GetSystemFontCollection(&fonts, TRUE)) &&
-                SUCCEEDED(fonts->FindFamilyName(imported.font_name.c_str(), &index, &found)) && !found) {
-                const auto warning = Tr(L"StyleFontMissing",
-                    L"Style imported. This font is not installed, so lyrics may use a fallback font.") +
-                    L"\n\n" + imported.font_name;
-                MessageBoxW(owner, warning.c_str(), title.c_str(), MB_OK | MB_ICONWARNING);
+    }
+    ImportSongStyleFiles(owner, std::move(paths));
+}
+
+LRESULT CALLBACK OptionsFrame::SongStyleDropProc(HWND window, UINT message, WPARAM wp,
+                                                 LPARAM lp, UINT_PTR subclass, DWORD_PTR context) {
+    auto* frame = reinterpret_cast<OptionsFrame*>(context);
+    if (message == WM_NCDESTROY) {
+        frame->m_song_style_drop_window = nullptr;
+        RemoveWindowSubclass(window, SongStyleDropProc, subclass);
+    } else if (message == WM_DROPFILES) {
+        const auto drop = reinterpret_cast<HDROP>(wp);
+        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        std::vector<std::filesystem::path> paths;
+        paths.reserve(count);
+        for (UINT i = 0; i < count; ++i) {
+            const UINT length = DragQueryFileW(drop, i, nullptr, 0);
+            if (length == 0) continue;
+            std::wstring path(length + 1, L'\0');
+            if (DragQueryFileW(drop, i, path.data(), length + 1) == length) {
+                path.resize(length);
+                paths.emplace_back(std::move(path));
             }
         }
-    } else if (action == ExportStyle) {
-        const auto& theme = styles.themes.at(name);
-        const auto& effects = m_lyrics->GetEffects();
-        if (!check_effects(theme, effects)) return;
-        dialog.lpstrFilter = L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
-                             L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0\0";
-        dialog.lpstrDefExt = L"aimplbundle";
-        dialog.Flags |= OFN_OVERWRITEPROMPT;
-        if (!GetSaveFileNameW(&dialog)) return;
-        const auto extension = std::filesystem::path(path).extension();
-        const bool standalone = _wcsicmp(extension.c_str(), L".aimplstyle") == 0 ||
-            (dialog.nFilterIndex == 2 && _wcsicmp(extension.c_str(), L".aimplbundle") != 0);
-        const bool saved = standalone ? ExportSongStyle(path, name, theme) :
-            ExportSongStyleBundle(path, name, theme, effects.Dependencies(theme.display_mode, theme.glyph_reveal));
-        if (!saved) error(L"StyleExportFailed", L"Could not write the style file.");
+        DragFinish(drop);
+        if (!paths.empty()) {
+            frame->AddRef();
+            frame->ImportSongStyleFiles(GetAncestor(window, GA_ROOT), std::move(paths));
+            frame->Release();
+        }
+        return 0;
     }
+    return DefSubclassProc(window, message, wp, lp);
+}
+
+void OptionsFrame::ImportSongStyleFiles(HWND owner, std::vector<std::filesystem::path> paths) {
+    if (!m_plugin || !m_lyrics) return;
+    std::sort(paths.begin(), paths.end());
+    const auto title = Tr(L"TabSongStyles", L"Song Styles");
+    struct PendingStyle {
+        std::wstring file;
+        std::wstring name;
+        LyricTheme theme;
+    };
+    auto styles = m_plugin->GetSongStyles();
+    const auto& previous = m_lyrics->GetEffects();
+    auto registry = previous;
+    const auto effect_count = [](const EffectRegistry& effects) {
+        return effects.Imported().displays.size() + effects.Imported().reveals.size();
+    };
+    std::vector<PendingStyle> pending;
+    std::wstring details;
+    size_t skipped = 0;
+    size_t notes = 0;
+    size_t imported = 0;
+    const auto note = [&](const std::wstring& file, const std::wstring& message) {
+        if (notes++ < 16) details += L"\n" + file + L" — " + message;
+    };
+
+    // Register effects from all readable files before validating style references.
+    for (const auto& path : paths) {
+        PendingStyle entry{path.filename().wstring(), {}, {}};
+        EffectPack pack;
+        std::wstring reason;
+        const auto extension = path.extension();
+        const bool effect_only = _wcsicmp(extension.c_str(), L".aimpleffects") == 0;
+        if (!effect_only && _wcsicmp(extension.c_str(), L".aimplbundle") != 0 &&
+            _wcsicmp(extension.c_str(), L".aimpbundle") != 0 &&
+            _wcsicmp(extension.c_str(), L".aimplstyle") != 0) {
+            reason = Tr(L"StyleImportUnsupportedFile", L"Unsupported file type.");
+        } else if (effect_only) {
+            if (ReadEffectPackFile(path.c_str(), pack, reason) && pack.displays.empty() && pack.reveals.empty())
+                reason = Tr(L"StyleImportEmptyEffects", L"No effects in this file.");
+        } else if (!ImportSongStyleBundle(path.c_str(), entry.name, entry.theme, pack)) {
+            reason = Tr(L"StyleImportFailed", L"Could not read this AIMP lyric style or bundle.");
+        }
+        std::vector<std::wstring> conflicts;
+        if (!reason.empty() || !registry.Add(pack, &reason, &conflicts)) {
+            ++skipped;
+            note(entry.file, reason);
+            continue;
+        }
+        for (const auto& id : conflicts)
+            note(entry.file, Tr(L"StyleImportEffectConflict", L"Kept existing effect") + L" " + id);
+        if (!effect_only) pending.push_back(std::move(entry));
+    }
+
+    Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
+    if (!pending.empty() && SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+            __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(factory.GetAddressOf()))))
+        factory->GetSystemFontCollection(&fonts, TRUE);
+
+    for (auto& entry : pending) {
+        entry.name = TrimStyleText(std::move(entry.name));
+        if (entry.name.empty() || entry.name.size() > 120 || styles.themes.count(entry.name)) {
+            ++skipped;
+            note(entry.file, entry.name.empty() || entry.name.size() > 120
+                ? Tr(L"StyleNameRequired", L"Enter a style name (1 to 120 characters).")
+                : Tr(L"StyleImportDuplicateName", L"Skipped existing style") + L" " + entry.name);
+            continue;
+        }
+        const auto missing = MissingStyleEffects(entry.theme, registry);
+        if (!missing.empty()) {
+            ++skipped;
+            auto message = Tr(L"StyleImportMissingEffects", L"Missing effects");
+            for (const auto& id : missing) message += L" " + id;
+            note(entry.file, message);
+            continue;
+        }
+        UINT32 index = 0;
+        BOOL found = FALSE;
+        if (fonts && SUCCEEDED(fonts->FindFamilyName(entry.theme.font_name.c_str(), &index, &found)) && !found)
+            note(entry.file, Tr(L"StyleImportMissingFont", L"Imported with a missing font") + L" " + entry.theme.font_name);
+        styles.themes.emplace(std::move(entry.name), std::move(entry.theme));
+        ++imported;
+    }
+
+    const auto added_effects = effect_count(registry) - effect_count(previous);
+    if (imported || added_effects) {
+        if (!m_plugin->ReplaceSongStyles(std::move(styles), added_effects ? &registry : nullptr)) {
+            MessageBoxW(owner, Tr(L"StyleSaveFailed", L"The style settings could not be saved.").c_str(),
+                        title.c_str(), MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (added_effects) LocalizeEffects();
+        RefreshSongStyles();
+    }
+
+    auto summary = Tr(L"StyleImportStylesCount", L"Styles imported") + L": " + std::to_wstring(imported)
+        + L"\n" + Tr(L"StyleImportEffectsCount", L"Effects added") + L": " + std::to_wstring(added_effects)
+        + L"\n" + Tr(L"StyleImportSkippedCount", L"Files skipped") + L": " + std::to_wstring(skipped);
+    if (!details.empty()) summary += L"\n" + details;
+    if (notes > 16) summary += L"\n" + Tr(L"StyleImportMoreNotes", L"Additional notices") + L": " + std::to_wstring(notes - 16);
+    MessageBoxW(owner, summary.c_str(), title.c_str(), MB_OK | (notes ? MB_ICONWARNING : MB_ICONINFORMATION));
 }
 
 static constexpr wchar_t kAboutSourceUrl[] = L"https://github.com/xigongyan/aimp_desktop_lyrics_plus";
@@ -1177,7 +1262,6 @@ void OptionsFrame::ApplyLocalization() {
         m_lbl_src->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, S(source.c_str()));
     }
 
-    RebuildSchemeItems();
     UpdateFontCaption();
 }
 
@@ -1357,6 +1441,26 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         profile_row->Release();
     }
 
+    if (auto* zone = add_row(m_tab_song_styles, L"drop_styles", 62, 14, &m_song_style_drop_zone, 442)) {
+        const HWND window = zone->GetHandle();
+        if (window && SetWindowSubclass(window, SongStyleDropProc, kSongStyleDropSubclass,
+                                        reinterpret_cast<DWORD_PTR>(this))) {
+            m_song_style_drop_window = window;
+            DragAcceptFiles(window, TRUE);
+            zone->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
+            auto* name = S(L"drop_styles_label");
+            m_ui_svc->CreateControl(m_form, zone, name, nullptr, IID_IAIMPUILabel,
+                                    reinterpret_cast<void**>(&m_song_style_drop_label));
+            name->Release();
+            if (m_song_style_drop_label) {
+                fill_ctl(m_song_style_drop_label, 8, 8, 0);
+                m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+                m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGN, AIMPUI_ALIGN_CENTER);
+                m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
+            }
+        }
+    }
+
     // ---- Font Group ----
     auto* gb_font = add_gb(m_styles_scroll, L"GroupFont", L"Font", &m_gb_font);
     if (gb_font) {
@@ -1489,7 +1593,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             if (m_show_background) left_ctl(m_show_background, 150, 20, 0, 2);
             m_evt_show_background.cb = [this](IUnknown*) { NotifyChanged(); };
 
-            CreateColorInput(row_background, L"background_color", m_background_color, false, 108, 16);
+            CreateColorInput(row_background, L"background_color", m_background_color, 108, 16);
         }
 
         // Independent 0-100% background alpha.
@@ -1576,21 +1680,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     auto* gb_color = add_gb(m_styles_scroll, L"GroupLyricColors", L"Lyric Colors",
                             &m_gb_color);
     if (gb_color) {
-        // Preset color scheme combo on the top row of the colors section.
-        auto* row_scheme = add_row(gb_color, L"row_scheme", 24, 0, &m_row_scheme);
-        if (row_scheme) {
-            m_ui_svc->CreateControl(m_form, row_scheme, S(L"scheme"),
-                static_cast<IAIMPUIChangeEvents*>(&m_evt_scheme),
-                IID_IAIMPUIComboBox, (void**)&m_combo_scheme);
-            if (m_combo_scheme) {
-                left_ctl(m_combo_scheme, 180, 24);
-                auto* cb = (IAIMPUIBaseComboBox*)m_combo_scheme;
-                cb->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
-                RebuildSchemeItems();
-            }
-            m_evt_scheme.cb = [this](IUnknown*) { OnSchemeChanged(); };
-        }
-
         m_evt_gradient_midpoint.cb = [this](IUnknown*) { NotifyChanged(); };
         auto add_color_row = [&](const wchar_t* name, int first, IAIMPUIWinControl** out) {
             auto* row = add_row(gb_color, name, 49, 6, out, 442);
@@ -1616,7 +1705,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
 
                 IAIMPUIWinControl* rgb_row = nullptr;
                 if (add_row(column, (std::wstring(ids[i]) + L"_color_row").c_str(), 26, 2, &rgb_row)) {
-                    CreateColorInput(rgb_row, ids[i], input, true, 108);
+                    CreateColorInput(rgb_row, ids[i], input, 108);
                     rgb_row->Release();
                 }
                 column->Release();
@@ -1723,7 +1812,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             auto& input = m_glow_colors[i];
             input.allow_empty = true;
             add_label(row, (id + L"_label").c_str(), 108, 22, &input.label);
-            CreateColorInput(row, id.c_str(), input, false, 100, 8);
+            CreateColorInput(row, id.c_str(), input, 100, 8);
             add_label(row, (id + L"_range_label").c_str(), 76, 22, &m_glow_range_labels[i]);
             if (auto* label = m_glow_range_labels[i]) left_ctl(label, 76, 22, 14, 2);
             add_effect_control(row, (id + L"_range").c_str(), IID_IAIMPUISpinEdit, &m_glow_ranges[i]);
@@ -1809,7 +1898,6 @@ void OptionsFrame::DestroyFrame() {
     rel((IUnknown**)&m_row_background); rel((IUnknown**)&m_row_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity_val);
-    rel((IUnknown**)&m_row_scheme); rel((IUnknown**)&m_combo_scheme);
     rel((IUnknown**)&m_gb_font); rel((IUnknown**)&m_gb_disp);
     rel((IUnknown**)&m_gb_color);
     rel((IUnknown**)&m_gb_window);
@@ -1887,10 +1975,6 @@ void OptionsFrame::Notification(int ID) {
         m_font_style = DWRITE_FONT_STYLE_NORMAL;
         m_font_face_label.clear();
         InitEffects(defaults);
-        m_scheme_index = kLyricCustomIndex;
-        if (m_combo_scheme)
-            m_combo_scheme->SetValueAsInt32(
-                AIMPUI_COMBOBOX_PROPID_ITEMINDEX, kLyricCustomIndex);
         UpdateFontCaption();
         NotifyChanged();
         break;

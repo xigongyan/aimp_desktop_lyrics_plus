@@ -95,7 +95,8 @@ public:
     const EffectPack& Imported() const { return m_imported; }
     DisplayEffect Display(const std::wstring& id) const;
     RevealEffect Reveal(const std::wstring& id) const;
-    bool Add(const EffectPack& pack, std::wstring* error = nullptr);
+    bool Add(const EffectPack& pack, std::wstring* error = nullptr,
+             std::vector<std::wstring>* conflicts = nullptr);
     size_t Remove(const EffectPack& pack);
     EffectPack Dependencies(const std::wstring& display, const std::wstring& reveal) const;
 

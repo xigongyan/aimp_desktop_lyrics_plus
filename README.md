@@ -37,10 +37,10 @@ Dock following targets 60 FPS. When the player's usable width drops below 280 lo
 
 - **Styles** controls the font, face, size, and colors. Base text and played text each have their own top and bottom gradient colors, midpoint, outline, and glow settings. Choose separate line-transition and glyph-reveal effects.
 - **Save Current Style As** creates a named preset from the current settings. In **Song Styles**, search for a song and assign a preset. Unmatched songs use the selected default.
-- **Import and export** in **Song Styles** supports standalone JSON styles (`.aimplstyle`) and JSON bundles (`.aimplbundle`) with their effect definitions. A missing font prompts a warning and the style is still imported. A style with missing effects needs those effects installed or included in its bundle.
+- **Import and export** in **Song Styles** supports standalone JSON styles (`.aimplstyle`) and JSON bundles (`.aimplbundle`) with their effect definitions. Select multiple files or drag them onto the drop area in **Song Styles** to import them in one batch. Effects in the selected files can satisfy dependencies across the batch. Existing styles with the same name are kept, and the import summary lists skipped files and missing fonts.
 - **Custom effects** can be imported on the corresponding display or glyph-reveal row as an `.aimpleffects` file. Effects can define line transitions, per-character coloring, and Lua-drawn particles. Duplicate effect IDs within the same category are skipped on import.
 
-Try the bundled presets in [styles/](styles/), including **黑闪** (black-red flying sparks), **紫星夜** (purple starry night), **落雪** (snowfall), **流光**, and **余烬**. See the [effect package reference](Effects/README.md) and the [Chinese effect authoring guide](aimp通用字幕特效生成规范.md) to create your own.
+User presets can be shared separately as style bundles. See the [effect package reference](Effects/README.md) and the [Chinese effect authoring guide](aimp通用字幕特效生成规范.md) to create your own.
 
 ## Credits and license
 

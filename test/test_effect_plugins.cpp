@@ -86,5 +86,16 @@ int main() {
     if (!EffectPack::Parse(lua_effect, particles) ||
         !EffectPack::Parse(particles.Encode(), decoded) ||
         decoded.displays.front().draw_script != L"ellipse(0xAABBCC,t,0,0,4,4)") return 21;
+    EffectRegistry batch_registry;
+    std::vector<std::wstring> conflicts;
+    if (!batch_registry.Add(pack) || !batch_registry.Add(pack, nullptr, &conflicts) ||
+        !conflicts.empty()) return 22;
+    auto conflicting = pack;
+    conflicting.displays.front().duration_ms = 600;
+    conflicting.reveals.front().info.id = L"example.batch";
+    if (!batch_registry.Add(conflicting, nullptr, &conflicts) ||
+        conflicts != std::vector<std::wstring>{L"example.slow"} ||
+        batch_registry.Display(L"example.slow").duration_ms != 420 ||
+        batch_registry.Reveal(L"example.batch").info.id != L"example.batch") return 23;
     std::cout << "Built-in effects, legacy IDs, plugin round trip and validation passed.\n";
 }

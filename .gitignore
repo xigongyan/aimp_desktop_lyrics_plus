@@ -1,6 +1,9 @@
 # Build output
 build/
 out/
+
+# Locally installed or authored style bundles
+/styles/
 lyrics_pos.ini
 lyrics_config.ini
 *.exe

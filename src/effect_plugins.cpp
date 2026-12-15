@@ -351,19 +351,35 @@ RevealEffect EffectRegistry::Reveal(const std::wstring& id) const {
     return fallback == m_builtin.reveals.end() ? RevealEffect{} : *fallback;
 }
 
-bool EffectRegistry::Add(const EffectPack& pack, std::wstring* error) {
+bool EffectRegistry::Add(const EffectPack& pack, std::wstring* error,
+                         std::vector<std::wstring>* conflicts) {
     EffectPack merged = m_imported;
-    const auto append_unique = [](const auto& incoming, const auto& builtin, auto& installed) {
-        for (const auto& effect : incoming)
-            if (Find(builtin, effect.info.id) == builtin.end() &&
-                Find(installed, effect.info.id) == installed.end())
+    std::vector<std::wstring> found_conflicts;
+    const auto append_unique = [&](auto member) {
+        auto& installed = merged.*member;
+        const auto& builtin = m_builtin.*member;
+        const auto encode = [member](const auto& effect) {
+            EffectPack single;
+            (single.*member).push_back(effect);
+            return single.Encode();
+        };
+        for (const auto& effect : pack.*member) {
+            const auto base = Find(builtin, effect.info.id);
+            const auto saved = Find(installed, effect.info.id);
+            if (base == builtin.end() && saved == installed.end()) {
                 installed.push_back(effect);
+            } else if (conflicts) {
+                const auto& existing = base != builtin.end() ? *base : *saved;
+                if (encode(existing) != encode(effect)) found_conflicts.push_back(effect.info.id);
+            }
+        }
     };
-    append_unique(pack.displays, m_builtin.displays, merged.displays);
-    append_unique(pack.reveals, m_builtin.reveals, merged.reveals);
+    append_unique(&EffectPack::displays);
+    append_unique(&EffectPack::reveals);
     if (merged.displays.size() + merged.reveals.size() > kMaxEffects)
         return Fail(error, L"The imported effect limit has been reached.");
     m_imported = std::move(merged);
+    if (conflicts) *conflicts = std::move(found_conflicts);
     return true;
 }
 

@@ -88,7 +88,7 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\simplified_chinese.lng') -Des
 Copy-Item -LiteralPath $dll -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\manifest.xml') -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll.manifest')
 
-$outPack = Join-Path $RepoRoot $packageName
+$outPack = Join-Path $buildDir $packageName
 if (Test-Path $outPack) {
     Remove-Item -LiteralPath $outPack -Force
 }
@@ -103,6 +103,6 @@ Write-Host "Packaged: $outPack"
 if ($env:GITHUB_OUTPUT) {
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value @(
         "artifact_name=$artifactName"
-        "package_name=$packageName"
+        "package_path=build/$packageName"
     )
 }

@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.1]
+
+- Added multi-file import and drag-and-drop on the Song Styles page.
+- Resolve effect references across the selected files, retain existing styles on name conflicts, and show a single import summary.
+- Removed the color preset selector from the Styles page. The color fields are directly editable.
+- Put local installer output under `build/` and distribute user presets separately from the source tree.
+
 ## [v2.0.0]
 
 - Renamed the plugin and package to AIMP Desktop Lyrics Plus.
