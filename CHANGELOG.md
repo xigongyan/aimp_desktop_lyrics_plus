@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.0]
+
+- Renamed the plugin and package to AIMP Desktop Lyrics Plus.
+- Added song-specific styles, importable animation effects, and style bundles.
+- Listed xigongyan as the developer and retained credit to original author 0x114514BB.
+
 ## [v1.0.2] - 2026-08-11
 
 ### Fixed

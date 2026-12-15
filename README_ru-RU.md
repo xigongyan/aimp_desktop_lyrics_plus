@@ -1,5 +1,7 @@
 # AIMP Desktop Lyrics Plus
 
+Текущая версия **v2.0.0**
+
 [English](README.md) | [简体中文](README_zh-CN.md) | Русский
 
 ![Language](https://img.shields.io/badge/language-C%2B%2B-00599C)
@@ -75,6 +77,8 @@
 
 Инструкции по сборке: [BUILD.md](BUILD.md).
 
-Автор: 0x114514BB
+Разработчик **xigongyan**
+
+Первоначальный автор **0x114514BB**
 
 Создано с помощью DeepSeek V4 Flash и Codex.

@@ -54,9 +54,9 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_NAME:
         return (TChar*)L"AIMP Desktop Lyrics Plus";
     case AIMP_PLUGIN_INFO_AUTHOR:
-        return (TChar*)L"0x114514BB";
+        return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v1.0.2] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.0.0] Desktop lyrics overlay.";
     default:
         return nullptr;
     }

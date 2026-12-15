@@ -1,5 +1,7 @@
 # AIMP Desktop Lyrics Plus
 
+Current version **v2.0.0**
+
 [English](README.md) | [简体中文](README_zh-CN.md) | [Русский](README_ru-RU.md)
 
 ![Language](https://img.shields.io/badge/language-C%2B%2B-00599C)
@@ -76,6 +78,8 @@ Install, select the `.aimppack`, then restart AIMP.
 
 See [BUILD.md](BUILD.md) for build instructions.
 
-Author: 0x114514BB
+Developer **xigongyan**
+
+Original author **0x114514BB**
 
 Built with DeepSeek V4 Flash and Codex.

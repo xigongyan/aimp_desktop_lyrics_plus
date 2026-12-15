@@ -1,5 +1,7 @@
 # AIMP Desktop Lyrics Plus
 
+当前版本 **v2.0.0**
+
 [English](README.md) | 简体中文 | [Русский](README_ru-RU.md)
 
 ![Language](https://img.shields.io/badge/language-C%2B%2B-00599C)
@@ -53,7 +55,9 @@
 
 ## 其他
 
-作者：0x114514BB
+开发者 **xigongyan**
+
+原作者 **0x114514BB**
 
 由 DeepSeek V4 Flash 与 Codex 协助开发。
 
