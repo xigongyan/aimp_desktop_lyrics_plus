@@ -1,0 +1,146 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "借月",
+    "font": "华文宋体",
+    "font_face": "",
+    "font_weight": 400,
+    "font_style": 2,
+    "display_effect": "borrowed-moon.across-the-ridges.v1",
+    "reveal_effect": "borrowed-moon.silver-letter.v1",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 54,
+    "played_gradient_midpoint": 61,
+    "font_size_current": 43.2,
+    "font_size_normal": 36,
+    "line_spacing": 1.46,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.603922,
+        0.607843,
+        0.764706,
+        1
+      ],
+      "base_bottom": [
+        0.298039,
+        0.32549,
+        0.494118,
+        1
+      ],
+      "base_outline": [
+        0.203922,
+        0.227451,
+        0.384314,
+        0.9
+      ],
+      "played_top": [
+        0.964706,
+        0.94902,
+        1.0,
+        1
+      ],
+      "played_bottom": [
+        0.717647,
+        0.713725,
+        0.956863,
+        1
+      ],
+      "played_outline": [
+        0.447059,
+        0.47451,
+        0.694118,
+        0.85
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0.45
+      ],
+      "custom_base_top": [
+        0.603922,
+        0.607843,
+        0.764706,
+        1
+      ],
+      "custom_base_bottom": [
+        0.298039,
+        0.32549,
+        0.494118,
+        1
+      ],
+      "custom_played_top": [
+        0.964706,
+        0.94902,
+        1.0,
+        1
+      ],
+      "custom_played_bottom": [
+        0.717647,
+        0.713725,
+        0.956863,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 1,
+      "color": [
+        0.337255,
+        0.34902,
+        0.576471,
+        1
+      ]
+    },
+    "played_glow": {
+      "radius": 3,
+      "color": [
+        0.662745,
+        0.654902,
+        0.94902,
+        1
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "borrowed-moon.across-the-ridges.v1",
+      "name": "借月 · 递光越岭",
+      "translation_key": "-",
+      "duration_ms": 440,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": -5,
+      "out_y": 3,
+      "out_scale": 0.983,
+      "in_x": 3,
+      "in_y": -3,
+      "in_scale": 1.008,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.46,
+      "preview_scale": 0.86,
+      "preview_opacity": 0.65,
+      "lua_draw": "local function moon(x,y,r,a,turn,col) local c,d=cos(turn),sin(turn); local function X(u,v) return x+r*(u*c-v*d) end; local function Y(u,v) return y+r*(u*d+v*c) end; polygon(col,a, X(0.32,-0.9),Y(0.32,-0.9),X(-0.28,-0.87),Y(-0.28,-0.87), X(-0.72,-0.5),Y(-0.72,-0.5),X(-0.86,0.09),Y(-0.86,0.09), X(-0.63,0.62),Y(-0.63,0.62),X(-0.08,0.86),Y(-0.08,0.86), X(0.47,0.7),Y(0.47,0.7),X(0.8,0.3),Y(0.8,0.3), X(0.37,0.43),Y(0.37,0.43),X(-0.01,0.26),Y(-0.01,0.26), X(-0.17,-0.16),Y(-0.17,-0.16),X(-0.03,-0.58),Y(-0.03,-0.58)); end; local p=t*t*(3-2*t); local half=width*0.42; if half<28 then half=28 end; if half>138 then half=138 end; local h=height; if h>76 then h=76 end; local base=h*0.59+4; local function xy(u) return -half+2*half*u,base+sin(u*6.283185)*5-sin(u*3.141593)*10; end; local a=sin(t*3.141593); local mx,my=xy(0); moon(mx-5,my-9,6.2,a*0.71,-0.47,0xDFD8FF); local x,y=xy(p); for i=1,8 do local u=p-(i-1)*0.036; if u>0 then local bx,by=xy(u); local ex,ey=xy(u*0.94); line(0xBFC3FF,a*(0.52-i*0.045),bx,by,ex,ey,0.88-i*0.06); end; end; ellipse(0xD4CEFF,a*0.28,x,y,4.3,2.6); ellipse(0xFAE1CA,a*0.82,x,y,1.6,1.6); local arrival=(p-0.64)/0.36; if arrival>0 then local ex,ey=xy(1); local glow=sin(arrival*3.141593); ring(0xF4C4CC,glow*0.35,ex,ey,2.7+arrival*6,1.6+arrival*2.1,0.65); ellipse(0xFFE2CC,glow*0.68,ex,ey,2.3,2.3); end;"
+    },
+    {
+      "kind": "reveal",
+      "id": "borrowed-moon.silver-letter.v1",
+      "name": "借月 · 银笺寄远",
+      "translation_key": "-",
+      "mask": "linear",
+      "dx": 1,
+      "dy": 1,
+      "feather": 0.17,
+      "accent": 0,
+      "radius": 0.975,
+      "solid": 0.74,
+      "progress_script": "t t * 3 t 2 * - *",
+      "lua_draw": "local function moon(x,y,r,a,turn,col) local c,d=cos(turn),sin(turn); local function X(u,v) return x+r*(u*c-v*d) end; local function Y(u,v) return y+r*(u*d+v*c) end; polygon(col,a, X(0.32,-0.9),Y(0.32,-0.9),X(-0.28,-0.87),Y(-0.28,-0.87), X(-0.72,-0.5),Y(-0.72,-0.5),X(-0.86,0.09),Y(-0.86,0.09), X(-0.63,0.62),Y(-0.63,0.62),X(-0.08,0.86),Y(-0.08,0.86), X(0.47,0.7),Y(0.47,0.7),X(0.8,0.3),Y(0.8,0.3), X(0.37,0.43),Y(0.37,0.43),X(-0.01,0.26),Y(-0.01,0.26), X(-0.17,-0.16),Y(-0.17,-0.16),X(-0.03,-0.58),Y(-0.03,-0.58)); end; if seed%4==2 or seed%4==3 or t<=0.10 or t>=0.88 then return end; local p=(t-0.10)/0.78; local h=height; if h>110 then h=110 end; local w=width; if w>130 then w=130 end; local a=sin(p*3.141593)*(0.73+seed%3*0.07); local x=w*0.30+8*p; local y=-h*0.57-4-sin(p*3.141593)*9; moon(x,y,4.6-p*1.1,a,-0.55+p*0.26,0xE6DFFF); ellipse(0xF5C7DD,a*0.75,x-7-p*3,y+2,1.05,1.05); ellipse(0xC6B9F3,a*0.43,x-12-p*4,y+4,0.65,0.65);"
+    }
+  ]
+}

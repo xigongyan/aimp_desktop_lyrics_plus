@@ -36,6 +36,18 @@
       "name": "玉人吹箫",
       "file": "玉人吹箫.aimplbundle",
       "description": "为《不待月》设计，月白斜切染色、水映换句与青竹叶影。"
+    },
+    {
+      "id": "borrowed-moon",
+      "name": "借月",
+      "file": "借月.aimplbundle",
+      "description": "为兰音《借月》设计，银紫逐字染色、弯月与越过起伏的寄思月光。"
+    },
+    {
+      "id": "sakura-star-step",
+      "name": "樱星跃步",
+      "file": "樱星跃步.aimplbundle",
+      "description": "为《世末!!步伐!不停息!!》设计，粉蓝舞台配色、樱瓣、四角星与庆典星轨。"
     }
   ]
 }

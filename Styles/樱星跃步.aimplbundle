@@ -1,0 +1,146 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "樱星跃步",
+    "font": "Source Han Sans SC",
+    "font_face": "",
+    "font_weight": 700,
+    "font_style": 2,
+    "display_effect": "sakura-star.festival-step.v1",
+    "reveal_effect": "sakura-star.stage-glints.v1",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 53,
+    "played_gradient_midpoint": 57,
+    "font_size_current": 43.2,
+    "font_size_normal": 36,
+    "line_spacing": 1.36,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.905882,
+        0.870588,
+        0.937255,
+        0.94
+      ],
+      "base_bottom": [
+        0.623529,
+        0.721569,
+        0.890196,
+        0.94
+      ],
+      "base_outline": [
+        0.376471,
+        0.423529,
+        0.619608,
+        0.79
+      ],
+      "played_top": [
+        1.0,
+        0.972549,
+        0.988235,
+        1
+      ],
+      "played_bottom": [
+        1.0,
+        0.623529,
+        0.815686,
+        1
+      ],
+      "played_outline": [
+        0.509804,
+        0.4,
+        0.690196,
+        0.86
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0.45
+      ],
+      "custom_base_top": [
+        0.905882,
+        0.870588,
+        0.937255,
+        0.94
+      ],
+      "custom_base_bottom": [
+        0.623529,
+        0.721569,
+        0.890196,
+        0.94
+      ],
+      "custom_played_top": [
+        1.0,
+        0.972549,
+        0.988235,
+        1
+      ],
+      "custom_played_bottom": [
+        1.0,
+        0.623529,
+        0.815686,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 1,
+      "color": [
+        0.615686,
+        0.670588,
+        0.858824,
+        0.6
+      ]
+    },
+    "played_glow": {
+      "radius": 3,
+      "color": [
+        0.964706,
+        0.647059,
+        0.894118,
+        0.85
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "sakura-star.festival-step.v1",
+      "name": "樱星跃步 · 星轨登台",
+      "translation_key": "-",
+      "duration_ms": 350,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": -12,
+      "out_y": -5,
+      "out_scale": 0.98,
+      "in_x": 14,
+      "in_y": 5,
+      "in_scale": 0.97,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.46,
+      "preview_scale": 0.86,
+      "preview_opacity": 0.65,
+      "lua_draw": "local function star(x,y,s,a,col) polygon(col,a,x,y-s,x+s*.17,y-s*.19,x+s*.68,y,x+s*.17,y+s*.19, x,y+s,x-s*.17,y+s*.19,x-s*.68,y,x-s*.17,y-s*.19); end; local function petal(x,y,s,ang,a,col) local c,d=cos(ang),sin(ang); local function X(u,v) return x+s*(u*c-v*d) end; local function Y(u,v) return y+s*(u*d+v*c) end; polygon(col,a,X(-1,0),Y(-1,0),X(-.45,-.45),Y(-.45,-.45), X(.38,-.58),Y(.38,-.58),X(1,-.31),Y(1,-.31),X(.7,-.03),Y(.7,-.03), X(.94,.28),Y(.94,.28),X(.35,.46),Y(.35,.46),X(-.4,.31),Y(-.4,.31)); end; local half=width*.5; if half>180 then half=180 end; if half<28 then half=28 end; local h=height; if h>90 then h=90 end; local colors={0xFFC0DD,0xFBA5D3,0xFFD8F0,0xB8DCFF}; local a=sin(t*3.141593); ellipse(0xFFCEE9,a*.10,-half*.37,h*.35,half*.45,9); ellipse(0xD3E7FF,a*.10,half*.38,h*.30,half*.41,7); for i=1,9 do local p=(t-(i%4)*.055)/.82; if p>0 and p<1 then local side=(i%2)*2-1; local x=side*(half*(.16+i*.071)+(11+i*1.8)*p); local y=h*(.16+(i%3)*.08)-(9+i*2.1)*p+sin(i+p*4)*3; petal(x,y,3.2+(i%4)*.72,i*.67+p*3.2,sin(p*3.141593)*.75,colors[(i-1)%4+1]); end; end; if t<.48 then local p=t/.48; local a=sin(p*3.141593)*.62; local side=(seed%2)*2-1; local x=side*half*.76; local y=-h*.55; for i=1,7 do local q=i*.8976+seed%5*.14; local c,d=cos(q),sin(q); local r=3+p*(15+(i%3)*2); local k=r+2.4+2*p; line(colors[(i-1)%4+1],a,x+c*r,y+d*r,x+c*k,y+d*k,.77); end; end; local sweep=(t-.18)/.82; if sweep>0 then local function at(u) return (u*2-1)*half,h*.64+sin(u*3.141593)*8-u*10; end; local opacity=sin(sweep*3.141593)*.79; for i=1,12 do local u=sweep-(i-1)*.033; if u>0 then local x,y=at(u); local tx,ty=at(u*.95); line(0xFFD1EC,opacity*(1-i*.056),tx,ty,x,y,1.08); line(0xC0E8FF,opacity*(1-i*.061)*.69,tx,ty-2,x,y-2,.72); end; end; local x,y=at(sweep); star(x,y,3.3,opacity,0xFFF3BF); star(x-7,y+3,2.0,opacity*.75,0xE8FAFF); end; if seed%4==1 and t>.37 and t<.92 then local p=(t-.37)/.55; local x=half*(.65+.24*p); local y=-h*.42-p*15; local a=sin(p*3.141593)*.61; ellipse(0xF7D2FF,a,x,y,2.5,1.6); line(0xF7D2FF,a,x+2,y,x+2,y-8,.78); line(0xF7D2FF,a,x+2,y-8,x+5,y-6,.78); end;"
+    },
+    {
+      "kind": "reveal",
+      "id": "sakura-star.stage-glints.v1",
+      "name": "樱星跃步 · 樱光点拍",
+      "translation_key": "-",
+      "mask": "linear",
+      "dx": 1,
+      "dy": -1,
+      "feather": 0.09,
+      "accent": 0,
+      "radius": 0.975,
+      "solid": 0.74,
+      "progress_script": "t 2.15 * 1 min",
+      "lua_draw": "local function star(x,y,s,a,col) polygon(col,a,x,y-s,x+s*.17,y-s*.19,x+s*.68,y,x+s*.17,y+s*.19, x,y+s,x-s*.17,y+s*.19,x-s*.68,y,x-s*.17,y-s*.19); end; local function petal(x,y,s,ang,a,col) local c,d=cos(ang),sin(ang); local function X(u,v) return x+s*(u*c-v*d) end; local function Y(u,v) return y+s*(u*d+v*c) end; polygon(col,a,X(-1,0),Y(-1,0),X(-.45,-.45),Y(-.45,-.45), X(.38,-.58),Y(.38,-.58),X(1,-.31),Y(1,-.31),X(.7,-.03),Y(.7,-.03), X(.94,.28),Y(.94,.28),X(.35,.46),Y(.35,.46),X(-.4,.31),Y(-.4,.31)); end; local w=width; if w>95 then w=95 end; local h=height; if h>85 then h=85 end; local colors={0xFFF1BC,0xDDF8FF,0xFFD1F0,0xF3DCFF}; for i=1,2+seed%3 do local p=(t-(i-1)*.06)/.63; if p>0 and p<1 then local side=(i%2)*2-1; local x=side*(w*.43+(6+i*2)*p); local y=-h*(.16+i*.10)-sin(p*3.141593)*(7+i); local a=sin(p*3.141593)*.90; star(x,y,(2.2+i*.38)*(1-p*.28),a,colors[i]); ellipse(colors[i],a*.50,x-side*4,y+3,0.72,0.72); end; end; if t>.11 and t<.83 then local p=(t-.11)/.72; petal(w*.48+p*12,-h*.35-p*16,3.2*(1-p*.30),p*2.4, sin(p*3.141593)*.70,0xFFAED4); end; if t>.06 and t<.55 then local p=(t-.06)/.49; local x=(p-.5)*w; local y=-h*.49-sin(p*3.141593)*4; line(0xFFF0F8,sin(p*3.141593)*.65,x-6,y+2,x,y,.65); line(0xDBF6FF,sin(p*3.141593)*.58,x,y,x+5,y+1,.60); end;"
+    }
+  ]
+}
