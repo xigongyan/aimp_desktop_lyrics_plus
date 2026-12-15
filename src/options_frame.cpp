@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 #include "font_dialog.h"
 #include "plugin.h"
+#include "section_dialog.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -30,7 +31,7 @@ constexpr UINT_PTR kSongStyleDropSubclass = 1;
 
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
-    DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle
+    DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections
 };
 
 struct SongStyleCaption {
@@ -44,7 +45,7 @@ constexpr SongStyleCaption kSongCaptions[] = {
     {L"DeleteSavedStyle", L"Delete"}, {L"ImportStyle", L"Import"},
     {L"ExportStyle", L"Export"}, {L"DefaultSongStyle", L"Default style"}, {},
     {L"SearchSong", L"Music"}, {}, {L"RefreshSongs", L"Refresh"},
-    {L"AssignedSongStyle", L"Style"}, {}
+    {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"}
 };
 
 int SelectedItem(IAIMPUIWinControl* control) {
@@ -654,6 +655,15 @@ void OptionsFrame::DeleteEffect(EffectKind kind) {
         referenced_by += L"\n" + Tr(L"GlobalStyle", L"Global style");
     for (const auto& [name, theme] : m_plugin->GetSongStyles().themes)
         if (references(theme)) referenced_by += L"\n" + name;
+    if (display) {
+        for (const auto& [song, timeline] : m_plugin->GetSongStyles().sections) {
+            if (std::any_of(timeline.begin(), timeline.end(),
+                    [&](const auto& mark) { return mark.second.display_effect == id; })) {
+                referenced_by += L"\n" + Tr(L"EffectUsedBySections", L"Song section markers");
+                break;
+            }
+        }
+    }
     if (!referenced_by.empty()) {
         auto message = Tr(L"EffectDeleteInUse", L"This effect cannot be deleted while these styles use it.");
         message += referenced_by;
@@ -868,6 +878,8 @@ void OptionsFrame::SyncSongAssignment() {
     m_refreshing_song_styles = true;
     combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, index);
     combo->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
+    if (auto* button = m_song_style_controls[EditSections])
+        button->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
     m_refreshing_song_styles = false;
 }
 
@@ -948,6 +960,14 @@ void OptionsFrame::RunSongStyleAction(int action) {
             error(L"StyleSaveFailed", L"The style settings could not be saved.");
         RefreshSongStyles();
     };
+    if (action == EditSections) {
+        const int selected = SelectedSong();
+        if (selected < 0) return;
+        const auto song = m_songs[selected];
+        EditLyricSections(owner, *m_plugin, *m_lyrics, song,
+            [this](const wchar_t* key, const wchar_t* fallback) { return Tr(key, fallback); });
+        return;
+    }
     if (action == DefaultStyle || action == AssignedStyle) {
         const int choice = SelectedItem(m_song_style_controls[action]);
         if (choice < 0 || choice > static_cast<int>(m_style_names.size())) return;
@@ -1438,6 +1458,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (add_row(m_tab_song_styles, L"song_assignment", 28, 4, &profile_row, 442)) {
         add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 98, false);
         add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 245, true);
+        add_song_control(profile_row, EditSections, IID_IAIMPUIButton, 82, true);
         profile_row->Release();
     }
 

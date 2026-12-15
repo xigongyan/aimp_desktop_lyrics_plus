@@ -56,7 +56,7 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v2.0.1] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.0.2] Desktop lyrics overlay.";
     default:
         return nullptr;
     }
@@ -759,7 +759,29 @@ void AimpLyricPlugin::ApplySongStyle(const std::wstring& song, bool force) {
     if (!m_window || (!force && song == m_active_song)) return;
     m_active_song = song;
     const auto* theme = m_song_styles.Resolve(song);
+    const auto timeline = m_song_styles.sections.find(song);
+    m_window->SetSections(timeline == m_song_styles.sections.end() ? LyricSections{} : timeline->second);
     m_window->SetTheme(theme ? *theme : m_base_theme);
+}
+
+int AimpLyricPlugin::CurrentSectionCue(const std::wstring& song, std::wstring* lyric) {
+    double position;
+    if (!m_window || !m_player || song.empty() || PlayingSong().id != song ||
+        FAILED(m_player->GetPosition(&position))) return -1;
+    return m_window->LyricCueAt(static_cast<int>(position * 1000.0), lyric);
+}
+
+bool AimpLyricPlugin::PreviewSection(const std::wstring& song, int lyric_ms, const LyricSections& draft) {
+    if (!m_window || !m_player || song.empty() || PlayingSong().id != song) return false;
+    const int start = m_window->PlaybackTimeForCue(lyric_ms, true);
+    m_window->SetSections(draft);
+    return SUCCEEDED(m_player->SetPosition(start / 1000.0));
+}
+
+void AimpLyricPlugin::RestoreSectionPreview(const std::wstring& song) {
+    if (!m_window || m_active_song != song) return;
+    const auto saved = m_song_styles.sections.find(song);
+    m_window->SetSections(saved == m_song_styles.sections.end() ? LyricSections{} : saved->second);
 }
 
 std::wstring AimpLyricPlugin::ActiveStyleName() const {
@@ -1107,27 +1129,9 @@ void AimpLyricPlugin::FetchLyrics() {
 // Search order: same-name as the audio file first (e.g. "Disc 1.lrc" for
 // "Disc 1.flac"), then the entry/track name built from metadata
 // ("Artist - Title.lrc"). Returns true when usable timed lyrics were applied.
-bool AimpLyricPlugin::TryLoadLocalLrc(IAIMPFileInfo* fi) {
-    if (!fi || !m_window) return false;
-
-    std::wstring audio_path, artist, title;
-    IAIMPString* str = nullptr;
-    if (SUCCEEDED(fi->GetValueAsObject(AIMP_FILEINFO_PROPID_FILENAME,
-                                       IID_IAIMPString, (void**)&str)) && str) {
-        audio_path.assign(str->GetData(), str->GetLength());
-        str->Release();
-    }
-    if (SUCCEEDED(fi->GetValueAsObject(AIMP_FILEINFO_PROPID_ARTIST,
-                                       IID_IAIMPString, (void**)&str)) && str) {
-        artist.assign(str->GetData(), str->GetLength());
-        str->Release();
-    }
-    if (SUCCEEDED(fi->GetValueAsObject(AIMP_FILEINFO_PROPID_TITLE,
-                                       IID_IAIMPString, (void**)&str)) && str) {
-        title.assign(str->GetData(), str->GetLength());
-        str->Release();
-    }
-
+static bool ReadLocalLrc(const std::wstring& audio_path, const std::wstring& artist,
+                         const std::wstring& title, LyricData& data) {
+    if (audio_path.empty() || audio_path.find(L"://") != std::wstring::npos) return false;
     std::vector<std::wstring> candidates;
     auto dot = audio_path.rfind(L'.');
     if (dot != std::wstring::npos)
@@ -1152,34 +1156,57 @@ bool AimpLyricPlugin::TryLoadLocalLrc(IAIMPFileInfo* fi) {
     }
 
     for (const auto& lrc_path : candidates) {
-        HANDLE h = CreateFileW(lrc_path.c_str(), GENERIC_READ, FILE_SHARE_READ,
-                               nullptr, OPEN_EXISTING, 0, nullptr);
-        if (h == INVALID_HANDLE_VALUE) {
-            LogLyric(L"local-lrc: not found: " + lrc_path);
-            continue;
-        }
-        DWORD size = GetFileSize(h, nullptr);
-        if (size <= 0 || size >= 512 * 1024) {
-            CloseHandle(h);
-            continue;
-        }
-        std::string buf(size, '\0');
-        DWORD read = 0;
-        ReadFile(h, &buf[0], size, &read, nullptr);
-        CloseHandle(h);
-        LyricData data;
-        // Only accept files with usable timestamp tags.
-        if (ParseLRC(buf, data) && data.timed_lines > 0 && !data.lines.empty()) {
-            LogLyric(L"local-lrc: " + lrc_path + L" applied, timed=" +
+        if (ReadTimedLrcFile(lrc_path.c_str(), data)) {
+            LogLyric(L"local-lrc: " + lrc_path + L" loaded, timed=" +
                      std::to_wstring(data.timed_lines) + L" lines=" +
                      std::to_wstring(data.lines.size()) + L" trans=" +
                      std::to_wstring(count_translations(data)));
-            m_window->SetLyrics(data);
             return true;
         }
-        LogLyric(L"local-lrc: " + lrc_path + L" read but not timed");
+        LogLyric(L"local-lrc: no usable lyrics: " + lrc_path);
     }
     return false;
+}
+
+bool AimpLyricPlugin::TryLoadLocalLrc(IAIMPFileInfo* fi) {
+    if (!fi || !m_window) return false;
+    LyricData data;
+    if (!ReadLocalLrc(read_aimp_str(fi, AIMP_FILEINFO_PROPID_FILENAME),
+                      read_aimp_str(fi, AIMP_FILEINFO_PROPID_ARTIST),
+                      read_aimp_str(fi, AIMP_FILEINFO_PROPID_TITLE), data)) return false;
+    m_window->SetLyrics(data);
+    return true;
+}
+
+LyricData AimpLyricPlugin::LoadSectionLyrics(const std::wstring& song) {
+    using Microsoft::WRL::ComPtr;
+    LyricData data;
+    if (song.empty()) return data;
+    ComPtr<IAIMPFileInfo> info;
+    if (m_player && PlayingSong().id == song) {
+        if (m_window && m_active_song == song) {
+            data = m_window->CopyLyrics();
+            if (data.timed_lines > 0) return data;
+        }
+        m_player->GetInfo(info.GetAddressOf());
+    } else if (song.find(L"://") == std::wstring::npos) {
+        ComPtr<IAIMPServiceFileInfo> files;
+        ComPtr<IAIMPString> uri;
+        uri.Attach(make_str(m_core, song.c_str()));
+        if (uri && SUCCEEDED(m_core->QueryInterface(IID_IAIMPServiceFileInfo,
+                reinterpret_cast<void**>(files.GetAddressOf()))) &&
+            SUCCEEDED(m_core->CreateObject(IID_IAIMPFileInfo, reinterpret_cast<void**>(info.GetAddressOf()))))
+            files->GetFileInfoFromFileURI(uri.Get(), 0, info.Get());
+    }
+
+    const auto audio_path = info ? read_aimp_str(info.Get(), AIMP_FILEINFO_PROPID_FILENAME) : L"";
+    if (ReadLocalLrc(audio_path.empty() ? song : audio_path,
+                     info ? read_aimp_str(info.Get(), AIMP_FILEINFO_PROPID_ARTIST) : L"",
+                     info ? read_aimp_str(info.Get(), AIMP_FILEINFO_PROPID_TITLE) : L"", data)) return data;
+
+    if (info && ParseLRC(read_aimp_str(info.Get(), AIMP_FILEINFO_PROPID_LYRICS), data) &&
+        data.timed_lines > 0) return data;
+    return {};
 }
 
 // Starts the late-.lrc retry schedule (5 attempts at growing delays).

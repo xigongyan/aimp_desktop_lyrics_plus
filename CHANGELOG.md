@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.2]
+
+- Added per-song section markers for line transitions with timestamp editing, preview, and `.aimplsections` import and export.
+- The section editor loads timed lyrics for the selected song and lets users pick a line. Saved markers are listed below the editor.
+- Added the Radiant Mortal World style bundle, with red-and-gold palettes, petals, silk trails, and an optional fireworks transition.
+
 ## [v2.0.1]
 
 - Added multi-file import and drag-and-drop on the Song Styles page.

@@ -811,6 +811,7 @@ void LyricsWindow::SetLyrics(const LyricData& data) {
     RenderLock lock(m_render_cs);
     m_lyrics       = data;
     m_current_line = -1;
+    SelectDisplayEffect(-1);
     m_pan_w_cur = m_pan_w_norm = 0.0f;
     m_pan_active = false;
     m_anim_base_ms = -1;
@@ -887,6 +888,7 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
     if (line_changed) {
         const int old_line = m_current_line;
         m_current_line = line;
+        SelectDisplayEffect(force_resync ? effective : DisplayTime());
         UpdatePanState();
         if (!bypass_fade && m_playing && IsVisible() && line == old_line + 1 &&
             LineFadeDurationMs() > 0)
@@ -894,6 +896,7 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
         else
             FinishLineFade();
     }
+    if (force_resync && !line_changed) SelectDisplayEffect(effective);
     m_current_ms = current_ms;
     // A duplicated position report may freeze/re-anchor horizontal panning,
     // but the crossfade owns a separate wall clock and must keep its timer.
@@ -1075,10 +1078,65 @@ bool LyricsWindow::HasPlaybackAnimation() const {
     return m_lyrics.timed_lines > 0;
 }
 
+int LyricsWindow::DisplayTime() const {
+    return m_current_line >= 0 ? m_lyrics.lines[m_current_line].time_ms : -1;
+}
+
+const LyricSection* FindLyricSection(const LyricSections& sections, int lyric_ms) {
+    const auto after = sections.upper_bound(lyric_ms);
+    return after == sections.begin() ? nullptr : &std::prev(after)->second;
+}
+
+void LyricsWindow::SelectDisplayEffect(int lyric_ms) {
+    const auto* section = FindLyricSection(m_sections, lyric_ms);
+    if (section && !section->display_effect.empty()) {
+        auto effect = m_effects.Display(section->display_effect);
+        if (effect.info.id == section->display_effect) {
+            m_display_effect = std::move(effect);
+            return;
+        }
+    }
+    m_display_effect = m_effects.Display(m_theme.display_mode);
+}
+
+void LyricsWindow::SetSections(LyricSections sections) {
+    RenderLock lock(m_render_cs);
+    m_sections = std::move(sections);
+    SelectDisplayEffect(DisplayTime());
+    FinishLineFade();
+    if (IsVisible()) Render();
+}
+
+LyricData LyricsWindow::CopyLyrics() {
+    RenderLock lock(m_render_cs);
+    return m_lyrics;
+}
+
+int LyricsWindow::LyricCueAt(int playback_ms, std::wstring* text, bool previous) {
+    RenderLock lock(m_render_cs);
+    if (m_lyrics.timed_lines == 0) return -1;
+    int index = FindLineIndex(m_lyrics, playback_ms + m_lyrics.offset_ms);
+    if (previous && index > 0) --index;
+    if (index < 0 || !m_lyrics.lines[index].has_timestamp || m_lyrics.lines[index].time_ms < 0) return -1;
+    if (text) *text = m_lyrics.lines[index].text;
+    return m_lyrics.lines[index].time_ms;
+}
+
+int LyricsWindow::PlaybackTimeForCue(int lyric_ms, bool previous) {
+    RenderLock lock(m_render_cs);
+    if (previous && m_lyrics.timed_lines > 0) {
+        const int index = FindLineIndex(m_lyrics, lyric_ms - 1);
+        if (index >= 0 && m_lyrics.lines[index].has_timestamp && m_lyrics.lines[index].time_ms >= 0)
+            lyric_ms = m_lyrics.lines[index].time_ms;
+    }
+    return static_cast<int>(std::clamp<int64_t>(
+        static_cast<int64_t>(lyric_ms) - m_lyrics.offset_ms, 0, INT_MAX));
+}
+
 void LyricsWindow::SetEffects(EffectRegistry effects) {
     RenderLock lock(m_render_cs);
     m_effects = std::move(effects);
-    m_display_effect = m_effects.Display(m_theme.display_mode);
+    SelectDisplayEffect(DisplayTime());
     m_reveal_effect = m_effects.Reveal(m_theme.glyph_reveal);
     FinishLineFade();
     if (IsVisible()) Render();
@@ -1093,7 +1151,7 @@ void LyricsWindow::SetTheme(const LyricTheme& theme) {
                        theme.font_size_normal  != m_theme.font_size_normal);
     const bool mode_changed = theme.display_mode != m_theme.display_mode;
     m_theme = theme;
-    m_display_effect = m_effects.Display(theme.display_mode);
+    SelectDisplayEffect(DisplayTime());
     m_reveal_effect = m_effects.Reveal(theme.glyph_reveal);
     if (mode_changed || LineFadeDurationMs() == 0)
         FinishLineFade();
@@ -2135,7 +2193,7 @@ bool LyricsWindow::LoadSettings(const std::wstring& path) {
     m_theme.played_gradient_midpoint = std::clamp(read_int(raw, "played_gradient_midpoint", 50), 1, 99);
     m_theme.glyph_reveal = to_wstr(read_str(raw, "glyph_effect"));
     if (m_theme.glyph_reveal.empty()) m_theme.glyph_reveal = LegacyRevealEffectId(read_int(raw, "glyph_reveal", 0));
-    m_display_effect = m_effects.Display(m_theme.display_mode);
+    SelectDisplayEffect(DisplayTime());
     m_reveal_effect = m_effects.Reveal(m_theme.glyph_reveal);
     m_theme.highlight_enabled = read_int(raw, "highlight_enabled", 1) != 0;
     m_theme.glow_enabled = read_int(raw, "glow_enabled", 0) != 0;

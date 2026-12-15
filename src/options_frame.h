@@ -130,8 +130,8 @@ private:
     IAIMPUIWinControl* m_song_style_drop_zone = nullptr;
     IAIMPUILabel* m_song_style_drop_label = nullptr;
     HWND m_song_style_drop_window = nullptr;
-    IAIMPUIWinControl* m_song_style_controls[15] = {};
-    ChangeEvents m_song_style_events[15];
+    IAIMPUIWinControl* m_song_style_controls[16] = {};
+    ChangeEvents m_song_style_events[16];
     std::vector<SongEntry> m_songs;
     std::vector<std::wstring> m_song_search_labels;
     std::vector<int> m_song_results;

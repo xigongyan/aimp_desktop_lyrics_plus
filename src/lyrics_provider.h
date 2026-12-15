@@ -19,6 +19,7 @@ struct LyricLine {
                               // may be empty when the line has no translation)
     std::vector<LyricWord> words;
     std::vector<LyricWord> translation_words;
+    bool has_timestamp = true;
 };
 
 struct LyricData {
@@ -35,6 +36,7 @@ struct LyricData {
 // Returns true on success. On failure, fills `lines` with raw text (one entry per line, time_ms=0).
 bool ParseLRC(const std::wstring& content, LyricData& out);
 bool ParseLRC(const std::string& content, LyricData& out);
+bool ReadTimedLrcFile(const wchar_t* path, LyricData& out);
 
 // Binary search for the line index whose time_ms <= current_ms.
 // Returns the index, or -1 if no line has passed yet.

@@ -4,6 +4,7 @@
 #include "effect_plugins.h"
 
 #define NOMINMAX
+#include <map>
 #include <optional>
 #include <windows.h>
 #include <d2d1.h>
@@ -81,6 +82,13 @@ enum class LyricRenderBackend {
     Direct2D13,
 };
 
+struct LyricSection {
+    std::wstring label;
+    std::wstring display_effect;
+};
+using LyricSections = std::map<int, LyricSection>;
+const LyricSection* FindLyricSection(const LyricSections& sections, int lyric_ms);
+
 class LyricsWindow {
 public:
     LyricsWindow();
@@ -105,6 +113,10 @@ public:
     const LyricTheme& GetTheme() const { return m_theme; }
     const EffectRegistry& GetEffects() const { return m_effects; }
     void SetEffects(EffectRegistry effects);
+    void SetSections(LyricSections sections);
+    LyricData CopyLyrics();
+    int LyricCueAt(int playback_ms, std::wstring* text = nullptr, bool previous = false);
+    int PlaybackTimeForCue(int lyric_ms, bool previous);
 
     HWND Hwnd() const { return m_hwnd; }
     bool IsVisible() const { return m_docked || m_floating_visible; }
@@ -184,6 +196,9 @@ private:
     LyricTheme m_theme;
     EffectRegistry m_effects;
     DisplayEffect m_display_effect;
+    LyricSections m_sections;
+    void SelectDisplayEffect(int lyric_ms);
+    int DisplayTime() const;
     RevealEffect m_reveal_effect;
     int        m_current_ms = 0;
     int        m_current_line = -1;

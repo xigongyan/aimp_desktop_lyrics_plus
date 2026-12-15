@@ -57,6 +57,10 @@ public:
     void SetBaseTheme(const LyricTheme& theme);
     bool ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects = nullptr);
     std::vector<SongEntry> ListSongs() const;
+    LyricData LoadSectionLyrics(const std::wstring& song);
+    int CurrentSectionCue(const std::wstring& song, std::wstring* lyric);
+    bool PreviewSection(const std::wstring& song, int lyric_ms, const LyricSections& draft);
+    void RestoreSectionPreview(const std::wstring& song);
     bool ReplaceEffects(EffectRegistry effects);
     bool ImportEffects(const wchar_t* path, std::optional<EffectKind> kind, std::wstring& error);
 

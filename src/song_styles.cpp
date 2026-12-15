@@ -130,10 +130,32 @@ const LyricTheme* SongStyles::Resolve(const std::wstring& song) const {
     return fallback != themes.end() ? &fallback->second : nullptr;
 }
 
+namespace {
+void WriteSections(std::wostream& out, const LyricSections& sections) {
+    out << sections.size() << ' ';
+    for (const auto& [time, section] : sections)
+        out << time << ' ' << std::quoted(section.label) << ' '
+            << std::quoted(section.display_effect) << ' ';
+}
+
+bool ReadSections(std::wistream& in, LyricSections& sections) {
+    size_t count;
+    if (!(in >> count) || count > kMaxLyricSections) return false;
+    for (size_t i = 0; i < count; ++i) {
+        int time;
+        LyricSection section;
+        if (!(in >> time >> std::quoted(section.label) >> std::quoted(section.display_effect)) ||
+            time < 0 || section.label.size() > 120 || section.display_effect.size() > 80 ||
+            !sections.emplace(time, std::move(section)).second) return false;
+    }
+    return true;
+}
+}
+
 std::wstring SongStyles::Encode() const {
     std::wostringstream out;
     out.imbue(std::locale::classic());
-    out << L"SONG-STYLES-2 " << std::quoted(default_style) << ' ' << themes.size() << ' ';
+    out << L"SONG-STYLES-3 " << std::quoted(default_style) << ' ' << themes.size() << ' ';
     for (const auto& [name, theme] : themes) {
         out << std::quoted(name) << ' ';
         WriteTheme(out, theme);
@@ -141,6 +163,11 @@ std::wstring SongStyles::Encode() const {
     out << assignments.size() << ' ';
     for (const auto& [song, name] : assignments)
         out << std::quoted(song) << ' ' << std::quoted(name) << ' ';
+    out << sections.size() << ' ';
+    for (const auto& [song, timeline] : sections) {
+        out << std::quoted(song) << ' ';
+        WriteSections(out, timeline);
+    }
     return out.str();
 }
 
@@ -151,11 +178,11 @@ bool SongStyles::Decode(const std::wstring& data) {
     std::wstring version;
     int count;
     if (!(in >> version >> std::quoted(saved.default_style) >> count) ||
-        (version != L"SONG-STYLES-2" && version != L"SONG-STYLES-1" && version != L"ALBUM-STYLES-1") || count < 0 || count > kMaxEntries) return false;
+        (version != L"SONG-STYLES-3" && version != L"SONG-STYLES-2" && version != L"SONG-STYLES-1" && version != L"ALBUM-STYLES-1") || count < 0 || count > kMaxEntries) return false;
     for (int i = 0; i < count; ++i) {
         std::wstring name;
         LyricTheme theme;
-        if (!(in >> std::quoted(name)) || name.empty() || !ReadTheme(in, theme, version != L"SONG-STYLES-2")) return false;
+        if (!(in >> std::quoted(name)) || name.empty() || !ReadTheme(in, theme, version == L"SONG-STYLES-1" || version == L"ALBUM-STYLES-1")) return false;
         if (!saved.themes.emplace(std::move(name), std::move(theme)).second) return false;
     }
     if (!(in >> count) || count < 0 || count > kMaxEntries) return false;
@@ -168,6 +195,15 @@ bool SongStyles::Decode(const std::wstring& data) {
         } else {
             if (!(in >> std::quoted(name))) return false;
             if (saved.themes.count(name)) saved.assignments.emplace(SongId(std::move(song)), std::move(name));
+        }
+    }
+    if (version == L"SONG-STYLES-3") {
+        if (!(in >> count) || count < 0 || count > kMaxEntries) return false;
+        for (int i = 0; i < count; ++i) {
+            std::wstring song;
+            LyricSections timeline;
+            if (!(in >> std::quoted(song)) || song.empty() || !ReadSections(in, timeline) ||
+                !saved.sections.emplace(SongId(std::move(song)), std::move(timeline)).second) return false;
         }
     }
     if (!(in >> std::ws).eof()) return false;
@@ -222,6 +258,24 @@ bool DecodeStyle(const std::wstring& text, std::wstring& name, LyricTheme& theme
     return !name.empty() && name.size() <= 120 && ReadTheme(in, theme, version == L"AIMP-LYRIC-STYLE-1") && (in >> std::ws).eof();
 }
 
+}
+
+bool ExportLyricSections(const wchar_t* path, const LyricSections& sections) {
+    std::wostringstream out;
+    out << L"AIMP-LYRIC-SECTIONS-1 ";
+    WriteSections(out, sections);
+    return WriteStyleText(path, out.str());
+}
+
+bool ImportLyricSections(const wchar_t* path, LyricSections& sections) {
+    std::wstring text, version;
+    if (!ReadStyleText(path, text)) return false;
+    std::wistringstream in(text);
+    LyricSections parsed;
+    if (!(in >> version) || version != L"AIMP-LYRIC-SECTIONS-1" ||
+        !ReadSections(in, parsed) || !(in >> std::ws).eof()) return false;
+    sections = std::move(parsed);
+    return true;
 }
 
 bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme) {

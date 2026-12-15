@@ -19,9 +19,22 @@ int main() {
     const auto first_song = SongId(L"E:\\Music\\first.flac");
     const auto second_song = SongId(L"E:\\Music\\second.flac");
     styles.assignments.emplace(first_song, L"\u6d41\u5149 \"Blue\"");
+    styles.sections[first_song].emplace(72100, LyricSection{L"Chorus", L"festival-fireworks"});
+    styles.sections[first_song].emplace(108000, LyricSection{L"Verse", L""});
 
     SongStyles restored;
     if (!restored.Decode(styles.Encode()) || restored.Encode() != styles.Encode()) return 1;
+    const auto& timeline = restored.sections.at(first_song);
+    if (timeline.size() != 2 || timeline.at(72100).display_effect != L"festival-fireworks" ||
+        !timeline.at(108000).display_effect.empty() || restored.sections.count(second_song)) return 24;
+    if (FindLyricSection(timeline, 72099) || FindLyricSection(timeline, 72100) != &timeline.at(72100) ||
+        FindLyricSection(timeline, 107999) != &timeline.at(72100) ||
+        FindLyricSection(timeline, 108000) != &timeline.at(108000)) return 27;
+    const auto section_file = std::filesystem::temp_directory_path() / L"aimp-lyric-test.aimplsections";
+    LyricSections shared;
+    if (!ExportLyricSections(section_file.c_str(), timeline) || !ImportLyricSections(section_file.c_str(), shared) ||
+        shared.size() != timeline.size() || shared.at(72100).label != L"Chorus") return 25;
+    std::filesystem::remove(section_file);
     const auto* exact = restored.Resolve(SongId(L"e:\\music\\FIRST.FLAC"));
     const auto* other = restored.Resolve(second_song);
     if (!exact || exact->glyph_reveal != L"ink-spread" ||
@@ -34,7 +47,14 @@ int main() {
     restored.default_style.clear();
     if (restored.Resolve(second_song)) return 5;
 
-    auto legacy = styles.Encode();
+    auto prior = styles;
+    prior.sections.clear();
+    auto legacy = prior.Encode();
+    auto v2 = legacy.substr(0, legacy.size() - 2);
+    v2.replace(0, std::wstring(L"SONG-STYLES-3").size(), L"SONG-STYLES-2");
+    SongStyles v2_loaded;
+    if (!v2_loaded.Decode(v2) || !v2_loaded.sections.empty() ||
+        v2_loaded.assignments != styles.assignments) return 26;
     legacy.replace(0, std::wstring(L"SONG-STYLES-2").size(), L"ALBUM-STYLES-1");
     const auto relay = legacy.find(L"\"line-relay\" \"left-to-right\"");
     if (relay == std::wstring::npos) return 10;

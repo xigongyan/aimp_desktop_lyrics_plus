@@ -48,6 +48,12 @@
       "name": "樱星跃步",
       "file": "樱星跃步.aimplbundle",
       "description": "为《世末!!步伐!不停息!!》设计，粉蓝舞台配色、樱瓣、四角星与庆典星轨。"
+    },
+    {
+      "id": "human-world-lantern",
+      "name": "人间华灯",
+      "file": "人间华灯.aimplbundle",
+      "description": "为《羡人间》设计，暖玉绢金、朱橙染色、花瓣与红绸鎏金转场。"
     }
   ]
 }

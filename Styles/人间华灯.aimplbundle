@@ -1,0 +1,167 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "人间华灯",
+    "font": "LXGW WenKai",
+    "font_face": "",
+    "font_weight": 700,
+    "font_style": 0,
+    "display_effect": "human-world-lantern.radiant-lantern-flow.v1",
+    "reveal_effect": "human-world-lantern.golden-petal-light.v1",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 54,
+    "played_gradient_midpoint": 56,
+    "font_size_current": 36,
+    "font_size_normal": 30,
+    "line_spacing": 1.42,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        1.0,
+        0.909804,
+        0.760784,
+        1
+      ],
+      "base_bottom": [
+        0.905882,
+        0.627451,
+        0.356863,
+        1
+      ],
+      "base_outline": [
+        0.486275,
+        0.188235,
+        0.145098,
+        0.9
+      ],
+      "played_top": [
+        1.0,
+        0.956863,
+        0.831373,
+        1
+      ],
+      "played_bottom": [
+        0.941176,
+        0.352941,
+        0.211765,
+        1
+      ],
+      "played_outline": [
+        0.458824,
+        0.113725,
+        0.105882,
+        0.94
+      ],
+      "background": [
+        0.0,
+        0.0,
+        0.0,
+        0
+      ],
+      "custom_base_top": [
+        1.0,
+        0.909804,
+        0.760784,
+        1
+      ],
+      "custom_base_bottom": [
+        0.905882,
+        0.627451,
+        0.356863,
+        1
+      ],
+      "custom_played_top": [
+        1.0,
+        0.956863,
+        0.831373,
+        1
+      ],
+      "custom_played_bottom": [
+        0.941176,
+        0.352941,
+        0.211765,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 2,
+      "color": [
+        0.956863,
+        0.713725,
+        0.372549,
+        0.85
+      ]
+    },
+    "played_glow": {
+      "radius": 4,
+      "color": [
+        1.0,
+        0.541176,
+        0.270588,
+        0.92
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "human-world-lantern.radiant-lantern-flow.v1",
+      "name": "人间华灯 · 华灯流转",
+      "translation_key": "-",
+      "duration_ms": 900,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": -5,
+      "out_y": -3,
+      "out_scale": 0.98,
+      "in_x": 7,
+      "in_y": 3,
+      "in_scale": 1.01,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.46,
+      "preview_scale": 0.86,
+      "preview_opacity": 0.65,
+      "lua_draw": "local function rand(i) return ((seed%8191*1013+i*1973)%8191*4597%8191)/8191 end; local function star(x,y,r,a,col) polygon(col,a,x,y-r,x+r*.15,y-r*.19,x+r*.58,y,x+r*.15,y+r*.19, x,y+r,x-r*.15,y+r*.19,x-r*.58,y,x-r*.15,y-r*.19); end; local function petal(x,y,s,q,a,col) local c,d=cos(q),sin(q); local function X(u,v) return x+s*(u*c-v*d) end; local function Y(u,v) return y+s*(u*d+v*c) end; polygon(col,a,X(-1,0),Y(-1,0),X(-.50,-.36),Y(-.50,-.36), X(.28,-.51),Y(.28,-.51),X(.93,-.27),Y(.93,-.27),X(.66,.01),Y(.66,.01), X(.88,.32),Y(.88,.32),X(-.16,.40),Y(-.16,.40)); end; local half=width*.5; if half>164 then half=164 end; if half<25 then half=25 end; local h=height; if h>85 then h=85 end; local top=-h*.52-6; local bottom=h*.56+5; local petals={0xF7A3A3,0xFACAAB,0xF26D70,0xFFC3B8}; for i=1,6 do local p=(t-(i%4)*.036)/.47; if p>0 and p<1 then local side=(i%2)*2-1; local x=side*(half*(.18+.65*rand(i))+(13+rand(i+20)*22)*p); local y=top-(6+rand(i+30)*25)*p+sin(p*5+i)*2.8; petal(x,y,3.1+rand(i+52)*2.9,i*.63+p*2.1,sin(p*3.141593)*.79,petals[(i-1)%4+1]); end; end; for i=1,10 do local birth=.035+(i-1)*.027; if i>5 then birth=.39+(i-6)*.059 end; local p=(t-birth)/.38; if p>0 and p<1 then local x=(rand(i+80)*2-1)*half+(rand(i+95)*2-1)*26*p; local y=top-4-(5+rand(i+109)*14)*p; ellipse(0xFFCF80,sin(p*3.141593)*.76,x,y,.9+rand(i+120)*.85,.88); end; end; local function track(u,y) return (2*u-1)*half,y+sin(u*3.141593)*8-u*3; end; local silk=t/.54; if silk<1 then local a=sin(silk*3.141593)*.68; for i=1,10 do local u=silk-(i-1)*.045; if u>0 then local x,y=track(u,bottom); local bx,by=track(u*.95,bottom); line(0xD74337,a*(1-i*.065),bx,by,x,y,2.1-i*.10); line(0xFF9964,a*(1-i*.078)*.64,bx,by-.75,x,y-.75,.63); end; end; end; local q=(t-.38)/.62; if q>0 then local a=sin(q*3.141593); for i=1,11 do local u=q-(i-1)*.04; if u>0 then local x,y=track(u,bottom-2); local bx,by=track(u*.95,bottom-2); line(0xF89948,a*(1-i*.055)*.50,bx,by,x,y,2.8-i*.13); line(0xFFF0B0,a*(1-i*.061)*.90,bx,by,x,y,.95); end; end; local x,y=track(q,bottom-2); star(x,y,4.4,a*.85,0xFFF1B8); for i=1,2 do local p=(q-i*.10)/.72; if p>0 and p<1 then local bx,by=track(p,bottom+2+i*4); petal(bx,by,3.3,p*2+i,sin(p*3.141593)*.67,petals[i]); end; end; local p=(q-.44)/.56; if p>0 then star(half+4,top,3.6,sin(p*3.141593)*.83,0xFFD896) end; end; if seed%7==3 and t>.16 and t<.72 then local p=(t-.16)/.56; petal(-half*.65-18*p,top-11*p,2.4,1.5+p*2,sin(p*3.141593)*.46,0xD97C3A); end;"
+    },
+    {
+      "kind": "reveal",
+      "id": "human-world-lantern.golden-petal-light.v1",
+      "name": "人间华灯 · 鎏金点染",
+      "translation_key": "-",
+      "mask": "linear",
+      "dx": 1,
+      "dy": -1,
+      "feather": 0.15,
+      "accent": 0,
+      "radius": 0.975,
+      "solid": 0.74,
+      "progress_script": "t t * 3 t 2 * - *",
+      "lua_draw": "local function rand(i) return ((seed%8191*1013+i*1973)%8191*4597%8191)/8191 end; local function star(x,y,r,a,col) polygon(col,a,x,y-r,x+r*.15,y-r*.19,x+r*.58,y,x+r*.15,y+r*.19, x,y+r,x-r*.15,y+r*.19,x-r*.58,y,x-r*.15,y-r*.19); end; local function petal(x,y,s,q,a,col) local c,d=cos(q),sin(q); local function X(u,v) return x+s*(u*c-v*d) end; local function Y(u,v) return y+s*(u*d+v*c) end; polygon(col,a,X(-1,0),Y(-1,0),X(-.50,-.36),Y(-.50,-.36), X(.28,-.51),Y(.28,-.51),X(.93,-.27),Y(.93,-.27),X(.66,.01),Y(.66,.01), X(.88,.32),Y(.88,.32),X(-.16,.40),Y(-.16,.40)); end; local w=width; if w>120 then w=120 end; local h=height; if h>100 then h=100 end; for i=1,1+seed%2 do local p=(t-(i-1)*.12)/.77; if p>0 and p<1 then local side=(i%2)*2-1; if seed%4<2 then side=-side end; local x=side*(w*.50+2+p*(6+rand(i)*6)); local y=-h*.47-3-sin(p*3.141593)*(6+i); local a=sin(p*3.141593)*.92; star(x,y,(3.6+rand(i+10)*2)*(1-p*.25),a,0xFFE4A2); end; end; for i=1,1+seed%3 do local p=(t-i*.07)/.65; if p>0 and p<1 then local side=(i%2)*2-1; local x=side*(w*.50+3+p*(10+rand(i+24)*7)); local y=-h*.51-4-(3+i*2)*p; ellipse(0xFFD68D,sin(p*3.141593)*.80,x,y,1.15,1.05); end; end; if seed%3==1 and t>.16 and t<.91 then local p=(t-.16)/.75; petal(w*.49+5+p*12,-h*.52-4-p*11,3.4,.4+p*1.9,sin(p*3.141593)*.72,0xF7A5AB); end;"
+    },
+    {
+      "kind": "display",
+      "id": "human-world-lantern.festival-fireworks.v1",
+      "name": "人间华灯 · 花市灯焰",
+      "translation_key": "-",
+      "duration_ms": 900,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": -5,
+      "out_y": -3,
+      "out_scale": 0.98,
+      "in_x": 7,
+      "in_y": 3,
+      "in_scale": 1.01,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.46,
+      "preview_scale": 0.86,
+      "preview_opacity": 0.65,
+      "lua_draw": "local function rand(i) return ((seed%8191*1013+i*1973)%8191*4597%8191)/8191 end; local function star(x,y,r,a,col) polygon(col,a,x,y-r,x+r*.15,y-r*.19,x+r*.58,y,x+r*.15,y+r*.19, x,y+r,x-r*.15,y+r*.19,x-r*.58,y,x-r*.15,y-r*.19); end; local function petal(x,y,s,q,a,col) local c,d=cos(q),sin(q); local function X(u,v) return x+s*(u*c-v*d) end; local function Y(u,v) return y+s*(u*d+v*c) end; polygon(col,a,X(-1,0),Y(-1,0),X(-.50,-.36),Y(-.50,-.36), X(.28,-.51),Y(.28,-.51),X(.93,-.27),Y(.93,-.27),X(.66,.01),Y(.66,.01), X(.88,.32),Y(.88,.32),X(-.16,.40),Y(-.16,.40)); end; local half=width*.5; if half>164 then half=164 end; if half<25 then half=25 end; local h=height; if h>85 then h=85 end; local top=-h*.52-6; local bottom=h*.56+5; local petals={0xF7A3A3,0xFACAAB,0xF26D70,0xFFC3B8}; for i=1,9 do local p=(t-(i%4)*.036)/.47; if p>0 and p<1 then local side=(i%2)*2-1; local x=side*(half*(.18+.65*rand(i))+(13+rand(i+20)*22)*p); local y=top-(6+rand(i+30)*25)*p+sin(p*5+i)*2.8; petal(x,y,3.1+rand(i+52)*2.9,i*.63+p*2.1,sin(p*3.141593)*.79,petals[(i-1)%4+1]); end; end; for i=1,10 do local birth=.035+(i-1)*.027; if i>5 then birth=.39+(i-6)*.059 end; local p=(t-birth)/.38; if p>0 and p<1 then local x=(rand(i+80)*2-1)*half+(rand(i+95)*2-1)*26*p; local y=top-4-(5+rand(i+109)*14)*p; ellipse(0xFFCF80,sin(p*3.141593)*.76,x,y,.9+rand(i+120)*.85,.88); end; end; local function track(u,y) return (2*u-1)*half,y+sin(u*3.141593)*8-u*3; end; local silk=t/.54; if silk<1 then local a=sin(silk*3.141593)*.68; for i=1,10 do local u=silk-(i-1)*.045; if u>0 then local x,y=track(u,bottom); local bx,by=track(u*.95,bottom); line(0xD74337,a*(1-i*.065),bx,by,x,y,2.1-i*.10); line(0xFF9964,a*(1-i*.078)*.64,bx,by-.75,x,y-.75,.63); end; end; end; local q=(t-.38)/.62; if q>0 then local a=sin(q*3.141593); for i=1,11 do local u=q-(i-1)*.04; if u>0 then local x,y=track(u,bottom-2); local bx,by=track(u*.95,bottom-2); line(0xF89948,a*(1-i*.055)*.50,bx,by,x,y,2.8-i*.13); line(0xFFF0B0,a*(1-i*.061)*.90,bx,by,x,y,.95); end; end; local x,y=track(q,bottom-2); star(x,y,4.4,a*.85,0xFFF1B8); for i=1,2 do local p=(q-i*.10)/.72; if p>0 and p<1 then local bx,by=track(p,bottom+2+i*4); petal(bx,by,3.3,p*2+i,sin(p*3.141593)*.67,petals[i]); end; end; local p=(q-.44)/.56; if p>0 then star(half+4,top,3.6,sin(p*3.141593)*.83,0xFFD896) end; end; if seed%7==3 and t>.16 and t<.72 then local p=(t-.16)/.56; petal(-half*.65-18*p,top-11*p,2.4,1.5+p*2,sin(p*3.141593)*.46,0xD97C3A); end; if t>.15 and t<.65 then local p=(t-.15)/.50; local a=sin(p*3.141593)*.69; local x=half*.72; if seed%2==1 then x=-x end; local y=top-15; for i=1,8 do local angle=i*.785398+rand(i+140)*.26; local c,d=cos(angle),sin(angle); local r=2+p*(12+rand(i+160)*13); local k=r+(1-p)*(3+rand(i+180)*3); line(i%2==0 and 0xFFD681 or 0xFF9A74,a,x+c*r,y+d*r,x+c*k,y+d*k,.84); end; end;"
+    }
+  ]
+}

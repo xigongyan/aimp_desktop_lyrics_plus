@@ -1,3 +1,5 @@
+#include <filesystem>
+#include <fstream>
 #include "lyrics_provider.h"
 #include "simple_chardet.h"
 
@@ -145,6 +147,7 @@ bool ParseLRC(const std::wstring& content, LyricData& out) {
         } else if (!parse_meta(line, out)) {
             auto parsed = parse_word_tags(line, 0);
             parsed.words.clear();
+            parsed.has_timestamp = false;
             untimed.push_back(std::move(parsed));
         }
     }
@@ -240,6 +243,18 @@ static std::wstring decode_lyrics_bytes(const std::string& raw) {
 
 bool ParseLRC(const std::string& content, LyricData& out) {
     return ParseLRC(decode_lyrics_bytes(content), out);
+}
+
+bool ReadTimedLrcFile(const wchar_t* path, LyricData& out) {
+    std::ifstream file(std::filesystem::path(path), std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (size <= 0 || size >= 512 * 1024) return false;
+    std::string bytes(static_cast<size_t>(size), '\0');
+    if (!file.seekg(0).read(bytes.data(), static_cast<std::streamsize>(size))) return false;
+    LyricData lyrics;
+    if (!ParseLRC(bytes, lyrics) || lyrics.timed_lines <= 0 || lyrics.lines.empty()) return false;
+    out = std::move(lyrics);
+    return true;
 }
 
 int FindLineIndex(const LyricData& data, int current_ms) {

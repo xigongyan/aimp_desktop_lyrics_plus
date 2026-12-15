@@ -16,11 +16,16 @@ struct SongStyles {
     std::map<std::wstring, LyricTheme> themes;
     std::map<std::wstring, std::wstring> assignments;
     std::wstring default_style;
+    std::map<std::wstring, LyricSections> sections;
 
     const LyricTheme* Resolve(const std::wstring& song) const;
     std::wstring Encode() const;
     bool Decode(const std::wstring& data);
 };
+
+inline constexpr size_t kMaxLyricSections = 512;
+bool ExportLyricSections(const wchar_t* path, const LyricSections& sections);
+bool ImportLyricSections(const wchar_t* path, LyricSections& sections);
 
 bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme);
 bool ImportSongStyle(const wchar_t* path, std::wstring& name, LyricTheme& theme);

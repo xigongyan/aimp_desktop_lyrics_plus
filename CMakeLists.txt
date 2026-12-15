@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(aimp_desktop_lyrics_plus VERSION 2.0.1 LANGUAGES C CXX)
+project(aimp_desktop_lyrics_plus VERSION 2.0.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -69,6 +69,8 @@ add_library(aimp_desktop_lyrics_plus SHARED
     src/song_styles.h
     src/options_frame.cpp
     src/options_frame.h
+    src/section_dialog.cpp
+    src/section_dialog.h
 )
 target_link_libraries(aimp_desktop_lyrics_plus
     lyrics_window
