@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "styles": [
+    {
+      "id": "embers",
+      "name": "余烬",
+      "file": "余烬.aimplbundle",
+      "description": "余火飘散与火痕染色。"
+    },
+    {
+      "id": "flowing-light",
+      "name": "流光",
+      "file": "流光.aimplbundle",
+      "description": "蝶影转场与金色染色。"
+    },
+    {
+      "id": "violet-starry-night",
+      "name": "紫星夜",
+      "file": "紫星夜.aimplbundle",
+      "description": "紫色星空配色与群星闪烁。"
+    },
+    {
+      "id": "snowfall",
+      "name": "落雪",
+      "file": "落雪.aimplbundle",
+      "description": "细雪转场与渐亮染色。"
+    },
+    {
+      "id": "black-flash",
+      "name": "黑闪",
+      "file": "黑闪.aimplbundle",
+      "description": "冲击换句与黑芯红边飞电。"
+    }
+  ]
+}

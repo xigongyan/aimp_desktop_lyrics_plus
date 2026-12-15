@@ -1,0 +1,145 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "落雪",
+    "font": "寒蝉半圆体",
+    "font_face": "常规",
+    "font_weight": 400,
+    "font_style": 0,
+    "display_effect": "luoxue.hex-snowfall",
+    "reveal_effect": "luoxue.snow-softedge",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 55,
+    "played_gradient_midpoint": 68,
+    "font_size_current": 43.2000008,
+    "font_size_normal": 36,
+    "line_spacing": 1.60000002,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        1,
+        0.980392158,
+        0.988235295,
+        1
+      ],
+      "base_bottom": [
+        0.760784328,
+        0.90196079,
+        1,
+        1
+      ],
+      "base_outline": [
+        0.423529416,
+        0.53725493,
+        0.647058845,
+        0.779999971
+      ],
+      "played_top": [
+        1,
+        0.949019611,
+        0.964705884,
+        1
+      ],
+      "played_bottom": [
+        0.807843149,
+        0.90196079,
+        0.980392158,
+        1
+      ],
+      "played_outline": [
+        0.380392164,
+        0.482352942,
+        0.588235319,
+        0.720000029
+      ],
+      "background": [
+        0.0784313753,
+        0.117647059,
+        0.176470593,
+        0.349999994
+      ],
+      "custom_base_top": [
+        1,
+        0.709803939,
+        0.760784328,
+        0.819607854
+      ],
+      "custom_base_bottom": [
+        0.572549045,
+        0.666666687,
+        0.75686276,
+        1
+      ],
+      "custom_played_top": [
+        1,
+        0.941176474,
+        0.968627453,
+        1
+      ],
+      "custom_played_bottom": [
+        0.78039217,
+        0.890196085,
+        1,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 3,
+      "color": [
+        0.721568644,
+        0.858823538,
+        1,
+        1
+      ]
+    },
+    "played_glow": {
+      "radius": 4,
+      "color": [
+        0.960784316,
+        0.984313726,
+        1,
+        1
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "luoxue.hex-snowfall",
+      "name": "细雪缓落",
+      "translation_key": "-",
+      "duration_ms": 760,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 0,
+      "out_scale": 1,
+      "in_x": 0,
+      "in_y": 0,
+      "in_scale": 1,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.460000008,
+      "preview_scale": 0.860000014,
+      "preview_opacity": 0.649999976,
+      "lua_draw": "local p=t*t*(3-2*t); local move=p*0.72; local fade=1; if p>0.80 then fade=(1-p)/0.20 end; local w=width; if w>1000 then w=1000 end; if w<180 then w=180 end; local h=height; if h>360 then h=360 end; local function rnd(n) return 0.5+0.5*sin(seed*12.9898+n*78.233) end; local function hex(cx,cy,r,a,c1,c2,rot) polygon(c1,a,cx+cos(rot)*r,cy+sin(rot)*r,cx+cos(rot+1.047198)*r,cy+sin(rot+1.047198)*r,cx+cos(rot+2.094395)*r,cy+sin(rot+2.094395)*r,cx+cos(rot+3.141593)*r,cy+sin(rot+3.141593)*r,cx+cos(rot+4.18879)*r,cy+sin(rot+4.18879)*r,cx+cos(rot+5.235988)*r,cy+sin(rot+5.235988)*r); polygon(c2,a*0.56,cx+cos(rot+0.523599)*r*0.50,cy+sin(rot+0.523599)*r*0.50,cx+cos(rot+1.570796)*r*0.50,cy+sin(rot+1.570796)*r*0.50,cx+cos(rot+2.617994)*r*0.50,cy+sin(rot+2.617994)*r*0.50,cx+cos(rot+3.665191)*r*0.50,cy+sin(rot+3.665191)*r*0.50,cx+cos(rot+4.712389)*r*0.50,cy+sin(rot+4.712389)*r*0.50,cx+cos(rot+5.759587)*r*0.50,cy+sin(rot+5.759587)*r*0.50) end; for i=1,20 do local a=rnd(i*7+1); local b=rnd(i*7+2); local c=rnd(i*7+3); local d=rnd(i*7+4); local e=rnd(i*7+5); local lane=(i-0.5)/20; local x=(lane-0.5)*w*0.96+(a-0.5)*w*0.045+sin(p*3.1+i*0.63+b*3.14)*w*0.010; local y0=-h*(0.08+b*0.48); local y1=h*(0.18+c*0.50); local y=y0+(y1-y0)*move; local r=1.45+e*1.05; local rot=d*1.047198+p*0.18; if i%3==1 then hex(x,y,r,fade*0.95,0xF7FDFF,0xD9F2FF,rot) elseif i%3==2 then hex(x,y,r,fade*0.92,0xEAF7FF,0xC7E8FF,rot) else hex(x,y,r,fade*0.90,0xF2FBFF,0xBFE1FF,rot) end end"
+    },
+    {
+      "kind": "reveal",
+      "id": "luoxue.snow-softedge",
+      "name": "雪夜渐明",
+      "translation_key": "-",
+      "mask": "linear",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.100000001,
+      "accent": 0,
+      "radius": 0.975000024,
+      "solid": 0.74000001,
+      "lua_draw": "local p=t; local fade=(1-p)*(0.78+0.22*sin(p*6.28318+seed*0.31)); local w=width; local h=height; local function rnd(n) return 0.5+0.5*sin(seed*12.9898+n*78.233) end; local function hex(cx,cy,r,a,c1,c2,rot) polygon(c1,a,cx+cos(rot)*r,cy+sin(rot)*r,cx+cos(rot+1.047198)*r,cy+sin(rot+1.047198)*r,cx+cos(rot+2.094395)*r,cy+sin(rot+2.094395)*r,cx+cos(rot+3.141593)*r,cy+sin(rot+3.141593)*r,cx+cos(rot+4.18879)*r,cy+sin(rot+4.18879)*r,cx+cos(rot+5.235988)*r,cy+sin(rot+5.235988)*r); polygon(c2,a*0.50,cx+cos(rot+0.523599)*r*0.48,cy+sin(rot+0.523599)*r*0.48,cx+cos(rot+1.570796)*r*0.48,cy+sin(rot+1.570796)*r*0.48,cx+cos(rot+2.617994)*r*0.48,cy+sin(rot+2.617994)*r*0.48,cx+cos(rot+3.665191)*r*0.48,cy+sin(rot+3.665191)*r*0.48,cx+cos(rot+4.712389)*r*0.48,cy+sin(rot+4.712389)*r*0.48,cx+cos(rot+5.759587)*r*0.48,cy+sin(rot+5.759587)*r*0.48) end; for i=1,4 do local a=rnd(i*6+1); local b=rnd(i*6+2); local side=-1; if i%2==0 then side=1 end; local x=side*(w*(0.13+0.05*a))+sin(seed*0.3+i+p*2.6)*w*0.018*p; local y=(i-2.5)*h*0.09-p*h*(0.05+0.03*b); local r=0.70+0.30*rnd(i*6+3); local rot=rnd(i*6+4)*1.047198+p*0.22; if i%2==1 then hex(x,y,r,fade*0.85,0xF7FDFF,0xCFEAFF,rot) else hex(x,y,r,fade*0.78,0xEDF8FF,0xB8DBF7,rot) end end"
+    }
+  ]
+}

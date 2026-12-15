@@ -2,8 +2,6 @@
 build/
 out/
 
-# Locally installed or authored style bundles
-/styles/
 lyrics_pos.ini
 lyrics_config.ini
 *.exe
@@ -39,3 +37,6 @@ res/
 
 # Codex conversation context (never pushed)
 codex-context/
+
+# Local standalone particle editor
+/editor/

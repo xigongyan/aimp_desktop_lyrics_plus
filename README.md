@@ -40,7 +40,13 @@ Dock following targets 60 FPS. When the player's usable width drops below 280 lo
 - **Import and export** in **Song Styles** supports standalone JSON styles (`.aimplstyle`) and JSON bundles (`.aimplbundle`) with their effect definitions. Select multiple files or drag them onto the drop area in **Song Styles** to import them in one batch. Effects in the selected files can satisfy dependencies across the batch. Existing styles with the same name are kept, and the import summary lists skipped files and missing fonts.
 - **Custom effects** can be imported on the corresponding display or glyph-reveal row as an `.aimpleffects` file. Effects can define line transitions, per-character coloring, and Lua-drawn particles. Duplicate effect IDs within the same category are skipped on import.
 
-User presets can be shared separately as style bundles. See the [effect package reference](Effects/README.md) and the [Chinese effect authoring guide](aimp通用字幕特效生成规范.md) to create your own.
+## Maintained style bundles
+
+The [`Styles/` directory](Styles/) contains the project’s maintained `.aimplbundle` presets. Each bundle contains one style and its effect dependencies. Download a bundle and import it from **Song Styles**, or drag it onto the drop area on that page.
+
+[`Styles/manifest.json`](Styles/manifest.json) is the maintained catalog. Each entry records a stable ID, display name, file name relative to `Styles/`, and a short description. Update the catalog when adding, renaming, or removing a bundle.
+
+See the [effect package reference](Effects/README.md) and the [Chinese effect authoring guide](aimp通用字幕特效生成规范.md) to create your own.
 
 ## Credits and license
 

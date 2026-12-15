@@ -1,0 +1,151 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "紫星夜",
+    "font": "Microsoft YaHei",
+    "font_face": "",
+    "font_weight": 400,
+    "font_style": 0,
+    "display_effect": "wanling.violet-collapse-shards",
+    "reveal_effect": "wanling.violet-fivepoint-stars",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 54,
+    "played_gradient_midpoint": 62,
+    "font_size_current": 43.2000008,
+    "font_size_normal": 36,
+    "line_spacing": 1.60000002,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.513725519,
+        0.556862772,
+        0.674509823,
+        1
+      ],
+      "base_bottom": [
+        0.290196091,
+        0.321568638,
+        0.43921569,
+        1
+      ],
+      "base_outline": [
+        0.13333334,
+        0.149019614,
+        0.215686277,
+        0.75
+      ],
+      "played_top": [
+        0.945098042,
+        0.850980401,
+        1,
+        1
+      ],
+      "played_bottom": [
+        0.631372571,
+        0.388235301,
+        0.956862748,
+        1
+      ],
+      "played_outline": [
+        0.313725501,
+        0.152941182,
+        0.529411793,
+        0.75
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0.449999988
+      ],
+      "custom_base_top": [
+        0.513725519,
+        0.556862772,
+        0.674509823,
+        1
+      ],
+      "custom_base_bottom": [
+        0.290196091,
+        0.321568638,
+        0.43921569,
+        1
+      ],
+      "custom_played_top": [
+        0.945098042,
+        0.850980401,
+        1,
+        1
+      ],
+      "custom_played_bottom": [
+        0.631372571,
+        0.388235301,
+        0.956862748,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 1,
+      "color": [
+        0.270588249,
+        0.329411775,
+        0.505882382,
+        1
+      ]
+    },
+    "played_glow": {
+      "radius": 3,
+      "color": [
+        0.737254918,
+        0.513725519,
+        1,
+        1
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "wanling.violet-collapse-shards",
+      "name": "碎片坍缩",
+      "translation_key": "-",
+      "duration_ms": 620,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 0,
+      "out_scale": 0.25,
+      "in_x": 0,
+      "in_y": 0,
+      "in_scale": 1,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.460000008,
+      "preview_scale": 0.860000014,
+      "preview_opacity": 0.649999976,
+      "progress_script": "t t * 3 t 2 * - *",
+      "lua_draw": "local p=t*t*(3-2*t); local fade=1-p; local w=width; local h=height; if w>900 then w=900 end; if h>300 then h=300 end; local function rnd(n) return 0.5+0.5*sin(seed*12.9898+n*78.233) end; for i=1,12 do local a=rnd(i*5+1); local b=rnd(i*5+2); local c=rnd(i*5+3); local d=rnd(i*5+4); local x=(a-0.5)*w*0.88*(1-p); local y=(b-0.5)*h*0.82*(1-p); local s=1.55+c*2.8; local rot=d*6.28318+p*(i%3)*0.55; local q1=rot; local q2=rot+1.25; local q3=rot+2.85; local q4=rot+4.65; local r1=s*(0.7+0.3*rnd(i*5+5)); local r2=s*(0.55+0.45*rnd(i*5+6)); local r3=s*(0.75+0.25*rnd(i*5+7)); local r4=s*(0.5+0.5*rnd(i*5+8)); local col=0xA56BEB; if i%3==1 then col=0x8D4ED6 elseif i%3==2 then col=0xC18BFF end; polygon(col,fade*(0.82+0.18*rnd(i*5+9)),x+cos(q1)*r1,y+sin(q1)*r1,x+cos(q2)*r2,y+sin(q2)*r2,x+cos(q3)*r3,y+sin(q3)*r3,x+cos(q4)*r4,y+sin(q4)*r4); end"
+    },
+    {
+      "kind": "reveal",
+      "id": "wanling.violet-fivepoint-stars",
+      "name": "群星闪烁",
+      "translation_key": "-",
+      "mask": "fade",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.100000001,
+      "accent": 0,
+      "radius": 0.975000024,
+      "solid": 0.74000001,
+      "progress_script": "t 2 * 1 min t 2 * 1 min * 3 t 2 * 1 min 2 * - * 0.54 * 0.46 +",
+      "preview": {
+        "distance": 2,
+        "script": "t t * 3 t 2 * - * 0.46 *"
+      },
+      "lua_draw": "local function star(cx,cy,r,rot,alpha,col) local ir=r*0.43; local q0=rot; local q1=rot+0.62831853; local q2=rot+1.25663706; local q3=rot+1.88495559; local q4=rot+2.51327412; local q5=rot+3.14159265; local q6=rot+3.76991118; local q7=rot+4.39822972; local q8=rot+5.02654825; local q9=rot+5.65486678; polygon(col,alpha,cx+cos(q0)*r,cy+sin(q0)*r,cx+cos(q1)*ir,cy+sin(q1)*ir,cx+cos(q2)*r,cy+sin(q2)*r,cx+cos(q3)*ir,cy+sin(q3)*ir,cx+cos(q4)*r,cy+sin(q4)*r,cx+cos(q5)*ir,cy+sin(q5)*ir,cx+cos(q6)*r,cy+sin(q6)*r,cx+cos(q7)*ir,cy+sin(q7)*ir,cx+cos(q8)*r,cy+sin(q8)*r,cx+cos(q9)*ir,cy+sin(q9)*ir); end; local phase=seed*0.71; local pulse=0.62+0.38*sin(t*6.28318+phase); local fade=1-t*0.35; local x1=width*0.30+sin(phase+t*4.2)*1.5; local y1=-height*0.18-t*height*0.28; local x2=-width*0.30+sin(phase+2.0+t*4.8)*1.2; local y2=height*0.10-t*height*0.30; local r1=2.8+0.35*sin(phase+t*5.0); local r2=2.35+0.30*cos(phase+1.0+t*4.0); star(x1,y1,r1,phase+t*0.6,0.82*pulse*fade,0xFFF0D2); star(x2,y2,r2,phase+2.3-t*0.5,0.68*pulse*fade,0xD8C1FF)"
+    }
+  ]
+}
