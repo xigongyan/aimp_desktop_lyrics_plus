@@ -8,6 +8,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+$project = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'CMakeLists.txt')
+if ($project -notmatch '(?im)^\s*project\(\s*aimp_desktop_lyrics_plus\s+VERSION\s+(\d+\.\d+\.\d+(?:\.\d+)?)(?=\s|\))') {
+    throw 'The project version was not found in CMakeLists.txt.'
+}
+$artifactName = "aimp_desktop_lyrics_plus_windows_x86_64_v$($Matches[1])"
+$packageName = "$artifactName.aimppack"
+
 if (-not $SdkZip) {
     $SdkZip = Join-Path $env:TEMP 'aimp_sdk.zip'
 }
@@ -81,7 +88,7 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\simplified_chinese.lng') -Des
 Copy-Item -LiteralPath $dll -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\manifest.xml') -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll.manifest')
 
-$outPack = Join-Path $RepoRoot 'aimp_desktop_lyrics_plus.aimppack'
+$outPack = Join-Path $RepoRoot $packageName
 if (Test-Path $outPack) {
     Remove-Item -LiteralPath $outPack -Force
 }
@@ -92,3 +99,10 @@ if (Test-Path $tmpZip) {
 Compress-Archive -Path (Join-Path $packRoot '*') -DestinationPath $tmpZip -CompressionLevel Optimal
 Move-Item -LiteralPath $tmpZip -Destination $outPack -Force
 Write-Host "Packaged: $outPack"
+
+if ($env:GITHUB_OUTPUT) {
+    Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value @(
+        "artifact_name=$artifactName"
+        "package_name=$packageName"
+    )
+}

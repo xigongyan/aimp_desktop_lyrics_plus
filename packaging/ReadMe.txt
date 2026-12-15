@@ -10,7 +10,7 @@ gradients, outlines, configurable background and smooth line transitions.
 Install
 -------
 1. Open AIMP: Main Menu -> Options... -> Plugins -> Install...
-2. Select aimp_desktop_lyrics_plus.aimppack and confirm.
+2. Select the aimp_desktop_lyrics_plus_windows_x86_64_v*.aimppack file and confirm.
 3. Restart AIMP (plugins load at startup).
 
 Alternatively, extract the archive and copy the aimp_desktop_lyrics_plus folder
