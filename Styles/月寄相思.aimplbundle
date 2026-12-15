@@ -1,0 +1,145 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "月寄相思",
+    "font": "KaiTi",
+    "font_face": "",
+    "font_weight": 400,
+    "font_style": 0,
+    "display_effect": "moonlit-longing.petal-letter-v1",
+    "reveal_effect": "moonlit-longing.rouge-ink-v2",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 57,
+    "played_gradient_midpoint": 65,
+    "font_size_current": 44,
+    "font_size_normal": 36,
+    "line_spacing": 1.55,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.86,
+        0.91,
+        0.99,
+        1
+      ],
+      "base_bottom": [
+        0.55,
+        0.61,
+        0.76,
+        1
+      ],
+      "base_outline": [
+        0.16,
+        0.19,
+        0.3,
+        0.94
+      ],
+      "played_top": [
+        1,
+        0.79,
+        0.85,
+        1
+      ],
+      "played_bottom": [
+        0.91,
+        0.49,
+        0.59,
+        1
+      ],
+      "played_outline": [
+        0.35,
+        0.13,
+        0.23,
+        0.97
+      ],
+      "background": [
+        0.08,
+        0.07,
+        0.14,
+        0.43
+      ],
+      "custom_base_top": [
+        0.86,
+        0.91,
+        0.99,
+        1
+      ],
+      "custom_base_bottom": [
+        0.55,
+        0.61,
+        0.76,
+        1
+      ],
+      "custom_played_top": [
+        1,
+        0.79,
+        0.85,
+        1
+      ],
+      "custom_played_bottom": [
+        0.91,
+        0.49,
+        0.59,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 2,
+      "color": [
+        0.61,
+        0.73,
+        0.94,
+        0.69
+      ]
+    },
+    "played_glow": {
+      "radius": 3,
+      "color": [
+        1,
+        0.48,
+        0.65,
+        0.77
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "moonlit-longing.petal-letter-v1",
+      "name": "月寄相思 · 樱影寄笺",
+      "translation_key": "-",
+      "duration_ms": 420,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": -3,
+      "out_y": -8,
+      "out_scale": 0.99,
+      "in_x": 2,
+      "in_y": 7,
+      "in_scale": 0.99,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.46,
+      "preview_scale": 0.86,
+      "preview_opacity": 0.65,
+      "lua_draw": "local w=width; if w>720 then w=720 end; local a=2.2*t*(1-t); local h=height; if h>110 then h=110 end; local function petal(x,y,s,r,c) local u=cos(r)*s; local v=sin(r)*s; polygon(c,a,x-u,y-v,x-0.35*u+0.55*v,y-0.35*v-0.55*u,x+0.8*u+0.42*v,y+0.8*v-0.42*u,x+0.58*u,y+0.58*v,x+u-0.32*v,y+v+0.32*u,x-0.12*u-0.48*v,y-0.12*v+0.48*u) end; for i=1,5 do local phase=seed*0.029+i*2.31; local drift=sin(phase+t*3.2); local c=0xF2B2C6; if i%2==0 then c=0xDC7D99 end; petal(w*(i-3)*0.15+drift*7+t*10,h*0.31+3*sin(phase)+t*(8+i),2.8+0.35*i,phase+t*1.8,c) end; local x=w*0.27+13*t; local y=-h*0.27-11*t+2*sin(t*6.28); local flap=0.68+0.3*sin(t*16); for side=-1,1,2 do polygon(0xF6CEDF,a*0.85,x,y,x+side*6*flap,y-4,x+side*5*flap,y+1,x+side*2*flap,y+3); polygon(0xC68BAF,a*0.7,x,y,x+side*3.5*flap,y+1,x+side*2.6*flap,y+4) end"
+    },
+    {
+      "kind": "reveal",
+      "id": "moonlit-longing.rouge-ink-v2",
+      "name": "月寄相思 · 红笺飞樱",
+      "translation_key": "-",
+      "mask": "linear",
+      "dx": 1,
+      "dy": -0.16,
+      "feather": 0.24,
+      "accent": 0,
+      "radius": 1,
+      "solid": 0.74,
+      "lua_draw": "local function petal(x,y,s,r,c,a) local u=cos(r)*s; local v=sin(r)*s; polygon(c,a,x-u,y-v,x-0.35*u+0.55*v,y-0.35*v-0.55*u,x+0.8*u+0.42*v,y+0.8*v-0.42*u,x+0.58*u,y+0.58*v,x+u-0.32*v,y+v+0.32*u,x-0.12*u-0.48*v,y-0.12*v+0.48*u) end; for i=1,3 do local p=(t-(i-1)*0.09)/(1-(i-1)*0.09); if p>0 and p<1 then local phase=(seed%997)*0.019+i*2.17; local x=width*(-0.25+0.63*t)+(i-2)*4+(4+i*2)*p+2.2*sin(phase+p*2); local y=-height*0.12+(i-2)*height*0.15-(6+i*2)*p; local a=(1-p)^1.4*(0.76-i*0.08); if p<0.12 then a=a*p/0.12 end; local rgb=0xF3A3BB; if i==2 then rgb=0xFFD9E1 end; petal(x,y,(2.1-i*0.2)*(1-0.3*p),phase+p*2.5,rgb,a) end end"
+    }
+  ]
+}

@@ -54,6 +54,18 @@
       "name": "人间华灯",
       "file": "人间华灯.aimplbundle",
       "description": "为《羡人间》设计，暖玉绢金、朱橙染色、花瓣与红绸鎏金转场。"
+    },
+    {
+      "id": "moonlit-longing",
+      "name": "月寄相思",
+      "file": "月寄相思.aimplbundle",
+      "description": "为《寄明月》设计，银蓝月白渐染暖樱粉，切字时散出细小樱瓣，换句时掠过蝶影。"
+    },
+    {
+      "id": "afterglow-unspent",
+      "name": "余光未尽",
+      "file": "余光未尽.aimplbundle",
+      "description": "为《我用什么把你留住》设计，同色暖白靠辉光区分播放状态，含生命微光切字，以及萤火初明、微光流失、光逝无声、余光再明四种段落换句。"
     }
   ]
 }
