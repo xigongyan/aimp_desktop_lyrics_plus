@@ -218,6 +218,12 @@ void AimpLyricPlugin::EnsureWindow() {
     m_window->OnLocalize = [this](const wchar_t* key, const wchar_t* fb) {
         return Tr(key, fb);
     };
+    m_window->OnDockHost = [this]() {
+        HWND host = nullptr;
+        if (m_dispatcher)
+            m_dispatcher->Send(AIMP_MSG_PROPERTY_HWND, AIMP_MPH_MAINFORM, &host);
+        return host;
+    };
     LoadAimpConfig(true);
     if (m_player && m_window)
         m_window->SetPlaying(m_player->GetState() == AIMP_PLAYER_STATE_PLAYING);
@@ -255,6 +261,7 @@ void AimpLyricPlugin::EnsureWindow() {
         }
     };
     m_window->OnVisibilityChanged = [this]() {
+        if (m_window->IsDocked()) FetchLyrics();
         UpdateMenuChecked();
         SaveAimpConfig();   // remember Ctrl+D / menu / close toggles
     };
@@ -623,9 +630,14 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
                 m_window->MoveTo(x, y);
         }
     }
-    // Restore the window's visibility (toggled via Ctrl+D / main menu).
-    if (rd_int(L"Lyrics\\Visible", 1) != 0)
-        m_window->Show();
+    if (restore_position) {
+        // Store the user's floating preference independently of dock visibility.
+        if (rd_int(L"Lyrics\\Visible", 1) != 0) m_window->Show();
+        const int legacy_percent = std::clamp(rd_int(L"Lyrics\\DockFontPercent", 100), 75, 150);
+        const int legacy_size = (30 * legacy_percent + 50) / 100;
+        m_window->SetDockFontSize(rd_int(L"Lyrics\\DockFontSize", legacy_size));
+        m_window->SetDocked(rd_int(L"Lyrics\\Docked", 0) != 0);
+    }
 }
 
 void AimpLyricPlugin::SaveAimpConfig() {
@@ -692,12 +704,14 @@ void AimpLyricPlugin::SaveAimpConfig() {
     }
     wr_flt(L"Lyrics\\Opacity",        t.text_current.a);
     wr_flt(L"Lyrics\\OpacityNext",    t.text_next.a);
-    wr_int(L"Lyrics\\Visible",        m_window->IsVisible() ? 1 : 0);
+    wr_int(L"Lyrics\\Visible",        m_window->IsFloatingVisible() ? 1 : 0);
     int x, y;
     if (m_window->GetPos(x, y)) {
         wr_int(L"Lyrics\\WindowX", x);
         wr_int(L"Lyrics\\WindowY", y);
     }
+    wr_int(L"Lyrics\\Docked", m_window->IsDocked() ? 1 : 0);
+    wr_int(L"Lyrics\\DockFontSize", m_window->DockFontSize());
     wr_int(L"Lyrics\\Pinned",         m_window->IsPinned() ? 1 : 0);
     wr_int(L"Lyrics\\Locked",         m_window->IsLocked() ? 1 : 0);
     wr_int(L"Lyrics\\ShowTranslation", m_window->IsShowTranslation() ? 1 : 0);

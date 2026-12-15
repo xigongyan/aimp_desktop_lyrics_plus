@@ -21,6 +21,8 @@ namespace {
 using AnimationClock = std::chrono::steady_clock;
 constexpr auto kAnimationFramePeriod = std::chrono::nanoseconds(1'000'000'000 / 60);
 constexpr UINT kAnimationFrameMessage = WM_APP + 1;
+constexpr UINT kDockFrameMessage = WM_APP + 2;
+constexpr int kMinimumDockWidth = 280;
 
 ULONGLONG AnimationTimeMs() {
     return static_cast<ULONGLONG>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -29,6 +31,10 @@ ULONGLONG AnimationTimeMs() {
 
 void CALLBACK PostAnimationFrame(UINT timer, UINT, DWORD_PTR window, DWORD_PTR, DWORD_PTR) {
     PostMessageW(reinterpret_cast<HWND>(window), kAnimationFrameMessage, timer, 0);
+}
+
+void CALLBACK PostDockFrame(UINT timer, UINT, DWORD_PTR window, DWORD_PTR, DWORD_PTR) {
+    PostMessageW(reinterpret_cast<HWND>(window), kDockFrameMessage, timer, 0);
 }
 
 bool IsWindows7Runtime() {
@@ -766,8 +772,8 @@ bool LyricsWindow::Create(int width, int height) {
 
 void LyricsWindow::Show() {
     RenderLock lock(m_render_cs);
-    if (!m_hwnd) return;
-    m_visible = true;
+    if (!m_hwnd || m_docked) return;
+    m_floating_visible = true;
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
     if (m_playing && m_line_fade_active) {
         m_line_fade_tick = AnimationTimeMs();
@@ -779,8 +785,8 @@ void LyricsWindow::Show() {
 
 void LyricsWindow::Hide() {
     RenderLock lock(m_render_cs);
-    if (!m_hwnd) return;
-    m_visible = false;
+    if (!m_hwnd || m_docked) return;
+    m_floating_visible = false;
     ShowWindow(m_hwnd, SW_HIDE);
     StopAnimTimer();
     if (OnVisibilityChanged) OnVisibilityChanged();
@@ -789,6 +795,7 @@ void LyricsWindow::Hide() {
 void LyricsWindow::Close() {
     RenderLock lock(m_render_cs);
     if (m_hwnd) {
+        StopDockFrames();
         StopAnimTimer();
         DestroyWindow(m_hwnd);
         m_hwnd = nullptr;
@@ -819,7 +826,7 @@ void LyricsWindow::SetLyrics(const LyricData& data) {
             }
         }
     }
-    if (m_visible) Render();
+    if (IsVisible()) Render();
 }
 
 void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
@@ -881,7 +888,7 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
         const int old_line = m_current_line;
         m_current_line = line;
         UpdatePanState();
-        if (!bypass_fade && m_playing && m_visible && line == old_line + 1 &&
+        if (!bypass_fade && m_playing && IsVisible() && line == old_line + 1 &&
             LineFadeDurationMs() > 0)
             StartLineFade(old_line, now);
         else
@@ -897,7 +904,7 @@ void LyricsWindow::SetPosition(int current_ms, bool force_resync) {
         StopAnimTimer();
     const bool animation_stopped = !m_anim_timer && (HasPlaybackAnimation() ||
                                                     m_line_fade_active || fade_was_active);
-    if (m_visible && (line_changed || bypass_fade || jumped || animation_stopped))
+    if (IsVisible() && (line_changed || bypass_fade || jumped || animation_stopped))
         Render();
 }
 
@@ -918,7 +925,7 @@ void LyricsWindow::SetPlaying(bool playing) {
         }
         m_playing = false;
         StopAnimTimer();
-        if ((HasPlaybackAnimation() || m_line_fade_active || fade_was_active) && m_visible)
+        if ((HasPlaybackAnimation() || m_line_fade_active || fade_was_active) && IsVisible())
             Render();
         return;
     }
@@ -930,14 +937,14 @@ void LyricsWindow::SetPlaying(bool playing) {
     m_resync_on_next_advance = true;
     if (m_line_fade_active) {
         m_line_fade_tick = AnimationTimeMs();
-        if (m_visible) StartAnimTimer();
+        if (IsVisible()) StartAnimTimer();
     }
 }
 
 // ---- Pan animation clock ---------------------------------------------------
 
 void LyricsWindow::StartAnimTimer() {
-    if (!m_hwnd || !m_visible || m_anim_timer) return;
+    if (!m_hwnd || !IsVisible() || m_dock_hidden || m_anim_timer) return;
 
     const auto now = AnimationClock::now();
     if (m_next_anim_frame == AnimationClock::time_point{}) {
@@ -1013,7 +1020,7 @@ void LyricsWindow::AdvanceLineFade(ULONGLONG now) {
 // pause/stop freeze the clock via SetPlaying and the frozen-position guard.
 void LyricsWindow::OnAnimTick() {
     RenderLock lock(m_render_cs);
-    if (!m_hwnd || !m_visible || !m_playing ||
+    if (!m_hwnd || !IsVisible() || !m_playing ||
         (!HasPlaybackAnimation() && !m_line_fade_active)) {
         StopAnimTimer();
         return;
@@ -1074,7 +1081,7 @@ void LyricsWindow::SetEffects(EffectRegistry effects) {
     m_display_effect = m_effects.Display(m_theme.display_mode);
     m_reveal_effect = m_effects.Reveal(m_theme.glyph_reveal);
     FinishLineFade();
-    if (m_visible) Render();
+    if (IsVisible()) Render();
 }
 
 void LyricsWindow::SetTheme(const LyricTheme& theme) {
@@ -1094,7 +1101,7 @@ void LyricsWindow::SetTheme(const LyricTheme& theme) {
         StopAnimTimer();
     if (need_fonts && m_dw_factory) CreateFonts();
     RebuildGradientBrushes();
-    if (m_visible) Render();
+    if (IsVisible()) Render();
 }
 
 // ---------------------------------------------------------------------------
@@ -1109,10 +1116,132 @@ void LyricsWindow::MoveTo(int x, int y) {
 }
 
 bool LyricsWindow::GetPos(int& x, int& y) const {
-    RECT r;
-    if (!GetWindowRect(m_hwnd, &r)) return false;
+    RECT r = m_floating_rect;
+    if (!m_docked && !GetWindowRect(m_hwnd, &r)) return false;
     x = r.left; y = r.top;
     return true;
+}
+
+void LyricsWindow::SetDocked(bool docked) {
+    RenderLock lock(m_render_cs);
+    if (!m_hwnd || docked == m_docked) return;
+    if (docked && !GetWindowRect(m_hwnd, &m_floating_rect)) return;
+    m_docked = docked;
+    if (docked) {
+        if (m_dragging) ReleaseCapture();
+        ScheduleDockFrame();
+        if (m_dw_factory) CreateFonts();
+        UpdateDock();
+        Render();
+    } else {
+        StopDockFrames();
+        m_dock_hidden = false;
+        if (m_dw_factory) CreateFonts();
+        const auto& rect = m_floating_rect;
+        SetWindowPos(m_hwnd, nullptr, rect.left, rect.top, rect.right - rect.left,
+                     rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(m_hwnd, m_floating_visible ? SW_SHOWNOACTIVATE : SW_HIDE);
+        if (m_floating_visible) {
+            Render();
+            StartAnimTimer();
+        } else {
+            StopAnimTimer();
+        }
+    }
+    if (OnVisibilityChanged) OnVisibilityChanged();
+}
+
+void LyricsWindow::SetDockFontSize(int size) {
+    RenderLock lock(m_render_cs);
+    size = std::clamp(size, 12, 72);
+    if (m_dock_font_size == size) return;
+    m_dock_font_size = size;
+    if (m_docked && m_dw_factory) {
+        CreateFonts();
+        UpdateDock();
+        Render();
+    }
+}
+
+void LyricsWindow::ScheduleDockFrame() {
+    if (!m_hwnd || !m_docked || m_dock_timer) return;
+
+    const auto now = AnimationClock::now();
+    if (m_next_dock_frame == AnimationClock::time_point{}) {
+        m_next_dock_frame = now + kAnimationFramePeriod;
+    } else if (m_next_dock_frame <= now) {
+        m_next_dock_frame += kAnimationFramePeriod *
+            (1 + (now - m_next_dock_frame) / kAnimationFramePeriod);
+    }
+    const auto delay = std::chrono::ceil<std::chrono::milliseconds>(m_next_dock_frame - now);
+    m_dock_timer = timeSetEvent(static_cast<UINT>(delay.count()), 1, PostDockFrame,
+        reinterpret_cast<DWORD_PTR>(m_hwnd), TIME_ONESHOT | TIME_KILL_SYNCHRONOUS);
+    if (!m_dock_timer) {
+        m_dock_timer = SetTimer(m_hwnd, kDockTimerId, 16, nullptr);
+        m_dock_timer_fallback = m_dock_timer != 0;
+    }
+}
+
+void LyricsWindow::StopDockFrames() {
+    if (m_dock_timer_fallback)
+        KillTimer(m_hwnd, m_dock_timer);
+    else if (m_dock_timer)
+        timeKillEvent(static_cast<UINT>(m_dock_timer));
+    m_dock_timer = 0;
+    m_dock_timer_fallback = false;
+    m_next_dock_frame = {};
+}
+
+void LyricsWindow::UpdateDock() {
+    RenderLock lock(m_render_cs);
+    if (!m_docked || !m_hwnd) return;
+    const HWND host = OnDockHost ? OnDockHost() : nullptr;
+    RECT bounds{};
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (!host || !IsWindowVisible(host) || IsIconic(host) ||
+        !GetWindowRect(host, &bounds) ||
+        !GetMonitorInfoW(MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        if (!m_dock_hidden) {
+            m_dock_hidden = true;
+            ShowWindow(m_hwnd, SW_HIDE);
+            StopAnimTimer();
+        }
+        return;
+    }
+
+    const auto& work = monitor.rcWork;
+    const LONG width = std::clamp(bounds.right - bounds.left, 1L, work.right - work.left);
+    const bool fits = width >= Scaled(kMinimumDockWidth);
+    float block_height = RowHeight(m_fmt_current) + Scaled(10);
+    if (m_show_translation) block_height += RowHeight(m_fmt_normal);
+    if (m_display_effect.relay) block_height /= RelaySlot();
+    const LONG height = std::clamp(static_cast<LONG>(std::ceil(block_height)),
+                                   1L, work.bottom - work.top);
+    const LONG left = std::clamp(bounds.left, work.left, work.right - width);
+    const LONG above = bounds.top - height;
+    const LONG top = bounds.bottom + height > work.bottom && above >= work.top
+        ? above : std::clamp(bounds.bottom, work.top, work.bottom - height);
+    RECT target = fits ? RECT{left, top, left + width, top + height} : m_floating_rect;
+    if (!fits && !MonitorFromRect(&target, MONITOR_DEFAULTTONULL)) {
+        const LONG fallback_width = std::min(target.right - target.left, work.right - work.left);
+        const LONG fallback_height = std::min(target.bottom - target.top, work.bottom - work.top);
+        const LONG fallback_left = work.left + (work.right - work.left - fallback_width) / 2;
+        target = {fallback_left, work.bottom - fallback_height, fallback_left + fallback_width, work.bottom};
+    }
+    RECT current{};
+    const bool moved = !GetWindowRect(m_hwnd, &current) || !EqualRect(&current, &target);
+    if (moved) {
+        SetWindowPos(m_hwnd, nullptr, target.left, target.top, target.right - target.left,
+                     target.bottom - target.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    const bool reveal = m_dock_hidden || !IsWindowVisible(m_hwnd);
+    m_dock_hidden = false;
+    if (reveal) {
+        ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
+        m_line_fade_tick = AnimationTimeMs();
+        StartAnimTimer();
+    }
+    if (moved || reveal) Render();
 }
 
 void LyricsWindow::GetSize(int& w, int& h) const {
@@ -1167,7 +1296,7 @@ void LyricsWindow::SetShowTranslation(bool show, bool manual) {
     if (manual) m_show_translation_manual = true;
     if (m_show_translation == show) return;
     m_show_translation = show;
-    if (m_visible) Render();
+    if (IsVisible()) Render();
 }
 
 // ---------------------------------------------------------------------------
@@ -1234,13 +1363,28 @@ void LyricsWindow::CreateFonts() {
     if (m_fmt_current) { m_fmt_current->Release(); m_fmt_current = nullptr; }
     if (m_fmt_normal)  { m_fmt_normal->Release();  m_fmt_normal  = nullptr; }
 
-    float sc = m_dpi_scale;
+    float current = m_theme.font_size_current;
+    float normal = m_theme.font_size_normal;
+    if (m_docked) {
+        current = static_cast<float>(m_dock_font_size);
+        normal = current * 0.8f;
+    }
     const auto font = resolve_font(m_dw_factory, m_theme);
     m_fmt_current = create_fmt(m_dw_factory, font.family.c_str(), font.weight,
-                               m_theme.font_size_current * sc, font.style, font.stretch);
+                               current * m_dpi_scale, font.style, font.stretch);
     m_fmt_normal  = create_fmt(m_dw_factory, font.family.c_str(), font.weight,
-                               m_theme.font_size_normal * sc, font.style, font.stretch);
+                               normal * m_dpi_scale, font.style, font.stretch);
     UpdatePanState();
+}
+
+float LyricsWindow::RowHeight(IDWriteTextFormat* format) const {
+    const float spacing = m_docked ? std::clamp(m_theme.line_spacing, 1.1f, 1.25f)
+                                   : m_theme.line_spacing;
+    return format ? format->GetFontSize() * spacing : 0.0f;
+}
+
+float LyricsWindow::RelaySlot() const {
+    return m_docked ? std::max(0.42f, m_display_effect.slot) : m_display_effect.slot;
 }
 
 void LyricsWindow::RebuildGradientBrushes() {
@@ -1525,6 +1669,7 @@ bool LyricsWindow::ResizeBuffer(int w, int h) {
 
 void LyricsWindow::Render() {
     RenderLock lock(m_render_cs);
+    if (m_dock_hidden) return;
     ID2D1RenderTarget* target = RenderTarget();
     if (!target || !m_hwnd) return;
 
@@ -1548,8 +1693,10 @@ void LyricsWindow::Render() {
     m_brush->SetOpacity(1.0f);
     m_brush->SetColor(D2D1::ColorF(0, 0, 0, 0.005f));
     target->FillRectangle(D2D1::RectF(0, 0, (float)w, (float)h), m_brush);
-    if (m_theme.background_enabled) {
-        m_brush->SetColor(m_theme.background);
+    if (m_docked || m_theme.background_enabled) {
+        auto background = m_theme.background;
+        if (m_docked) background.a = std::max(background.a, 0.60f);
+        m_brush->SetColor(background);
         target->FillRectangle(D2D1::RectF(0, 0, (float)w, (float)h), m_brush);
     }
 
@@ -1673,10 +1820,8 @@ void LyricsWindow::Render() {
             // translation" (one row each) and ignore the single/double-line
             // option. Lines without a translation render as a single row.
             const auto& line = m_lyrics.lines[cur];
-            float size_cur  = m_theme.font_size_current * m_dpi_scale;
-            float size_norm = m_theme.font_size_normal * m_dpi_scale;
-            float lh_cur  = size_cur * m_theme.line_spacing;
-            float lh_norm = size_norm * m_theme.line_spacing;
+            const float lh_cur = RowHeight(m_fmt_current);
+            const float lh_norm = RowHeight(m_fmt_normal);
             float block_h = lh_cur + (line.translation.empty() ? 0.0f : lh_norm);
             float y = ((float)h - block_h) * 0.5f;
 
@@ -1699,7 +1844,7 @@ void LyricsWindow::Render() {
                               placement.bloom);
             }
         } else {
-            const float line_h = m_theme.font_size_current * m_dpi_scale * m_theme.line_spacing;
+            const float line_h = RowHeight(m_fmt_current);
             const float y = (h - line_h) * 0.5f;
             const float ox = pan_offset(pan_w_cur);
             const D2D1_RECT_F rc = {left + ox, y, right + ox, y + line_h};
@@ -1720,11 +1865,10 @@ void LyricsWindow::Render() {
         const float remaining = 1.0f - progress;
 
         if (relay) {
-            const float slot = h * mode.slot;
+            const float slot = h * RelaySlot();
             const float main_y = -slot * 0.5f;
-            const float max_block_height = (m_theme.font_size_current +
-                (m_show_translation ? m_theme.font_size_normal : 0.0f)) *
-                m_dpi_scale * m_theme.line_spacing;
+            const float max_block_height = RowHeight(m_fmt_current) +
+                (m_show_translation ? RowHeight(m_fmt_normal) : 0.0f);
             const float scale = (std::min)(1.0f, slot / max_block_height);
             const float preview_scale = mode.preview_scale;
             const float preview_opacity = mode.preview_opacity;
@@ -2087,7 +2231,7 @@ LRESULT LyricsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN:
         x = GET_X_LPARAM(lp);
         y = GET_Y_LPARAM(lp);
-        if (m_locked) return 0;   // position locked (clicks pass through)
+        if (m_locked || m_docked) return 0;
         {
             POINT pt;
             GetCursorPos(&pt);
@@ -2119,7 +2263,7 @@ LRESULT LyricsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_SETCURSOR:
-        SetCursor(LoadCursor(nullptr, m_locked ? IDC_ARROW : IDC_SIZEALL));
+        SetCursor(LoadCursor(nullptr, (m_locked || m_docked) ? IDC_ARROW : IDC_SIZEALL));
         return TRUE;
 
     case WM_MOUSEMOVE:
@@ -2148,7 +2292,22 @@ LRESULT LyricsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
 
+    case kDockFrameMessage: {
+        RenderLock lock(m_render_cs);
+        if (!m_dock_timer_fallback && m_dock_timer && wp == m_dock_timer) {
+            m_dock_timer = 0;
+            m_next_dock_frame += kAnimationFramePeriod;
+            UpdateDock();
+            ScheduleDockFrame();
+        }
+        return 0;
+    }
+
     case WM_TIMER:
+        if (wp == kDockTimerId) {
+            if (m_dock_timer_fallback) UpdateDock();
+            return 0;
+        }
         if (wp == kAnimTimerId) {
             RenderLock lock(m_render_cs);
             if (m_anim_timer_fallback) OnAnimTick();

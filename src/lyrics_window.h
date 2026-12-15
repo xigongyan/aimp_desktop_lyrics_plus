@@ -107,7 +107,7 @@ public:
     void SetEffects(EffectRegistry effects);
 
     HWND Hwnd() const { return m_hwnd; }
-    bool IsVisible() const { return m_visible; }
+    bool IsVisible() const { return m_docked || m_floating_visible; }
     bool IsPinned() const { return m_pinned; }
     bool IsLocked() const { return m_locked; }
     bool IsShowTranslation() const { return m_show_translation; }
@@ -125,6 +125,12 @@ public:
     void SetShowTranslation(bool show, bool manual = false);
 
     void MoveTo(int x, int y);
+    bool IsDocked() const { return m_docked; }
+    void SetDocked(bool docked);
+    int DockFontSize() const { return m_dock_font_size; }
+    void SetDockFontSize(int size);
+    bool IsFloatingVisible() const { return m_floating_visible; }
+    std::function<HWND()> OnDockHost;
     bool GetPos(int& x, int& y) const;
     void GetSize(int& w, int& h) const;
 
@@ -158,6 +164,11 @@ private:
     void DiscardD2D();
     bool ResizeBuffer(int w, int h);
     void Render();
+    void UpdateDock();
+    void ScheduleDockFrame();
+    void StopDockFrames();
+    float RowHeight(IDWriteTextFormat* format) const;
+    float RelaySlot() const;
 
     int  Scaled(int v) const;
     void TogglePin();
@@ -176,7 +187,15 @@ private:
     RevealEffect m_reveal_effect;
     int        m_current_ms = 0;
     int        m_current_line = -1;
-    bool       m_visible = false;
+    bool       m_floating_visible = false;
+    bool       m_docked = false;
+    bool       m_dock_hidden = false;
+    RECT       m_floating_rect{};
+    int        m_dock_font_size = 30;
+    static constexpr UINT_PTR kDockTimerId = 0x4C5A;
+    UINT_PTR   m_dock_timer = 0;
+    bool       m_dock_timer_fallback = false;
+    std::chrono::steady_clock::time_point m_next_dock_frame{};
     bool       m_dragging = false;
     POINT      m_drag_offset = {0, 0};   // cursor offset from window origin
     bool       m_pinned = true;

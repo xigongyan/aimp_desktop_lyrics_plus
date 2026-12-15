@@ -79,6 +79,8 @@ OptionsFrame::~OptionsFrame() {
     rel((IUnknown**)&m_row_colors); rel((IUnknown**)&m_row_colors_end);
     rel((IUnknown**)&m_row_checks);
     rel((IUnknown**)&m_row_window_checks);
+    rel((IUnknown**)&m_dock_font); rel((IUnknown**)&m_lbl_dock_font); rel((IUnknown**)&m_row_dock_font);
+    rel((IUnknown**)&m_dock); rel((IUnknown**)&m_row_dock);
     rel((IUnknown**)&m_row_background); rel((IUnknown**)&m_row_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity_val);
@@ -415,7 +417,7 @@ void OptionsFrame::Apply() {
     m_background_color.color = t.background;
     RefreshColorInput(m_background_color);
     SetLyricColors(t);
-    ApplyPinnedLocked();
+    ApplyWindowBehavior();
     if (m_show_trans) {
         int v = 0;
         if (SUCCEEDED(m_show_trans->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &v)))
@@ -425,13 +427,17 @@ void OptionsFrame::Apply() {
         m_lyrics->OnSettingsChanged();
 }
 
-void OptionsFrame::ApplyPinnedLocked() {
+void OptionsFrame::ApplyWindowBehavior() {
     if (!m_lyrics) return;
     int v = 0;
     if (m_pin && SUCCEEDED(m_pin->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &v)))
         m_lyrics->SetPinned(v != 0);
     if (m_lock && SUCCEEDED(m_lock->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &v)))
         m_lyrics->SetLocked(v != 0);
+    if (m_dock_font && SUCCEEDED(m_dock_font->GetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, &v)))
+        m_lyrics->SetDockFontSize(v);
+    if (m_dock && SUCCEEDED(m_dock->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &v)))
+        m_lyrics->SetDocked(v != 0);
 }
 
 // ---- control (re)initialization -------------------------------------------
@@ -444,6 +450,10 @@ void OptionsFrame::InitControls() {
         m_lyrics->IsPinned() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     if (m_lock) m_lock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
         m_lyrics->IsLocked() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
+    if (m_dock_font) m_dock_font->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE,
+        m_lyrics->DockFontSize());
+    if (m_dock) m_dock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
+        m_lyrics->IsDocked() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     if (m_show_trans) m_show_trans->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE,
         m_lyrics->IsShowTranslation() ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
 }
@@ -1141,6 +1151,8 @@ void OptionsFrame::ApplyLocalization() {
     if (m_lbl_opacity_next) m_lbl_opacity_next->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
         S(Tr(L"OpacityNextLabel", L"Played Opacity").c_str()));
     set_caption(m_pin,      AIMPUI_CHECKBOX_PROPID_CAPTION, L"AlwaysOnTop",  L"Always on Top");
+    set_caption(m_dock, AIMPUI_CHECKBOX_PROPID_CAPTION, L"DockToPlayer", L"Dock to AIMP Main Window");
+    set_caption(m_lbl_dock_font, AIMPUI_LABEL_PROPID_TEXT, L"DockFontSize", L"Docked font size");
     set_caption(m_lock,     AIMPUI_CHECKBOX_PROPID_CAPTION, L"LockPosition", L"Lock Position");
     set_caption(m_show_trans, AIMPUI_CHECKBOX_PROPID_CAPTION, L"ShowTranslation", L"Show Translation");
     set_caption(m_show_background, AIMPUI_CHECKBOX_PROPID_CAPTION,
@@ -1546,6 +1558,32 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         }
     }
 
+    if (gb_window_behavior) {
+        auto* row = add_row(gb_window_behavior, L"row_dock", 28, 0, &m_row_dock, 406);
+        if (row) {
+            m_ui_svc->CreateControl(m_form, row, S(L"dock"),
+                static_cast<IAIMPUIChangeEvents*>(&m_evt_dock),
+                IID_IAIMPUICheckBox, (void**)&m_dock);
+            if (m_dock) left_ctl(m_dock, 182, 20, 0, 4);
+            m_evt_dock.cb = [this](IUnknown*) { NotifyChanged(); };
+        }
+        auto* size_row = add_row(gb_window_behavior, L"row_dock_font", 28, 0, &m_row_dock_font, 340);
+        if (size_row) {
+            add_label(size_row, L"dock_font_lbl", 130, 20, &m_lbl_dock_font);
+            if (m_lbl_dock_font) left_ctl(m_lbl_dock_font, 130, 20, 0, 4);
+            m_ui_svc->CreateControl(m_form, size_row, S(L"dock_font"),
+                static_cast<IAIMPUIChangeEvents*>(&m_evt_dock_font),
+                IID_IAIMPUISpinEdit, (void**)&m_dock_font);
+            if (m_dock_font) {
+                right_ctl(m_dock_font, 104, 24, 0, 2, 2);
+                m_dock_font->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MINVALUE, 12);
+                m_dock_font->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MAXVALUE, 72);
+                m_dock_font->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_INCREMENT, 1);
+            }
+            m_evt_dock_font.cb = [this](IUnknown*) { NotifyChanged(); };
+        }
+    }
+
     // ---- Lyric colors: unplayed and played RGB palettes ----
     auto* gb_color = add_gb(m_styles_scroll, L"GroupLyricColors", L"Lyric Colors",
                             &m_gb_color);
@@ -1791,6 +1829,8 @@ void OptionsFrame::DestroyFrame() {
     rel((IUnknown**)&m_row_colors); rel((IUnknown**)&m_row_colors_end);
     rel((IUnknown**)&m_row_checks);
     rel((IUnknown**)&m_row_window_checks);
+    rel((IUnknown**)&m_dock_font); rel((IUnknown**)&m_lbl_dock_font); rel((IUnknown**)&m_row_dock_font);
+    rel((IUnknown**)&m_dock); rel((IUnknown**)&m_row_dock);
     rel((IUnknown**)&m_row_background); rel((IUnknown**)&m_row_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity);
     rel((IUnknown**)&m_lbl_background_opacity_val);
@@ -1859,6 +1899,8 @@ void OptionsFrame::Notification(int ID) {
             AIMPUI_SLIDER_PROPID_VALUE, 45);
         UpdateBackgroundOpacityLabel();
         if (m_show_trans) m_show_trans->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
+        if (m_dock_font) m_dock_font->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, 30);
+        if (m_dock) m_dock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_UNCHECKED);
         if (m_pin) m_pin->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
         if (m_lock) m_lock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_UNCHECKED);
         SetLyricColors(defaults);

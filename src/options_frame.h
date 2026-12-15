@@ -106,7 +106,7 @@ private:
     void UpdateOpacityNextLabel();
     // Same for the optional window background's opacity slider.
     void UpdateBackgroundOpacityLabel();
-    void ApplyPinnedLocked();
+    void ApplyWindowBehavior();
     void Apply();
     void NotifyChanged();
     IAIMPString* S(const wchar_t* s);
@@ -158,6 +158,11 @@ private:
     IAIMPUIWinControl* m_font_sz  = nullptr;  // SpinEdit
     IAIMPUIWinControl* m_opacity  = nullptr;  // Slider
     IAIMPUIWinControl* m_pin      = nullptr;  // CheckBox
+    IAIMPUIWinControl* m_dock = nullptr;
+    IAIMPUIWinControl* m_dock_font = nullptr;
+    IAIMPUIWinControl* m_lbl_dock_font = nullptr;
+    IAIMPUIWinControl* m_row_dock = nullptr;
+    IAIMPUIWinControl* m_row_dock_font = nullptr;
     IAIMPUIWinControl* m_lock     = nullptr;  // CheckBox
     IAIMPUIWinControl* m_show_trans = nullptr; // CheckBox (show translation)
     IAIMPUIWinControl* m_show_background = nullptr; // CheckBox (window background)
@@ -212,7 +217,7 @@ private:
 
     // Event adapters
     ChangeEvents m_evt_font, m_evt_opacity, m_evt_opacity_next;
-    ChangeEvents m_evt_pin, m_evt_lock, m_evt_show_trans;
+    ChangeEvents m_evt_pin, m_evt_dock, m_evt_dock_font, m_evt_lock, m_evt_show_trans;
     ChangeEvents m_evt_font_btn;
     ChangeEvents m_evt_show_background;
     ChangeEvents m_evt_background_opacity;
