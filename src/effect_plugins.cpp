@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "effect_plugins.h"
+#include "effect_draw_script.h"
 #include "effect_builtin.h"
 
 #include <algorithm>
@@ -42,6 +43,41 @@ bool ReadInfo(std::wistream& in, EffectInfo& info) {
     return true;
 }
 
+bool ReadEmbers(std::wistream& in, std::optional<EmberEffect>& result, bool scripted) {
+    EmberEffect effect;
+    std::wstring hot, ash;
+    if (!(in >> effect.count >> effect.lifetime_ms >> effect.size >>
+          effect.velocity_x >> effect.velocity_y >> hot >> ash)) return false;
+    const auto read_rgb = [](const std::wstring& text, uint32_t& rgb) {
+        if (text.size() != 6 || text.find_first_not_of(L"0123456789abcdefABCDEF") != std::wstring::npos)
+            return false;
+        rgb = static_cast<uint32_t>(std::wcstoul(text.c_str(), nullptr, 16));
+        return true;
+    };
+    if (effect.count < 1 || effect.count > 64 ||
+        effect.lifetime_ms < 40 || effect.lifetime_ms > 4000 || !InRange(effect.size, 0.5f, 8) ||
+        !InRange(effect.velocity_x, -400, 400) || !InRange(effect.velocity_y, -400, 400) ||
+        !read_rgb(hot, effect.hot_color) || !read_rgb(ash, effect.ash_color)) return false;
+    if (scripted) {
+        auto& program = effect.program.emplace();
+        for (auto* script : {&program.x, &program.y, &program.size, &program.opacity, &program.color})
+            if (!script->Read(in, true) || script->Empty()) return false;
+        if (!(in >> std::ws).eof()) {
+            std::wstring anchor;
+            if (!(in >> anchor) || anchor != L"center1") return false;
+            program.centered = true;
+        }
+    }
+    // Keep old packs readable while discarding their fixed particle animation.
+    if (scripted) result = std::move(effect);
+    return true;
+}
+
+bool ReadDrawScript(std::wistream& in, std::wstring& source) {
+    std::vector<EffectDrawCommand> commands;
+    return (in >> std::quoted(source)) && RunEffectDrawScript(source, {0.5f, 96, 48, 1}, commands);
+}
+
 bool ReadDisplay(std::wistream& in, DisplayEffect& mode) {
     std::wstring layout, easing;
     if (!ReadInfo(in, mode.info) || !(in >> mode.duration_ms >> layout >> easing
@@ -54,10 +90,23 @@ bool ReadDisplay(std::wistream& in, DisplayEffect& mode) {
         mode.duration_ms < 0 || mode.duration_ms > 4000) return false;
     for (float offset : {mode.out_x, mode.out_y, mode.in_x, mode.in_y})
         if (!InRange(offset, -300, 300)) return false;
-    return InRange(mode.out_scale, 0.25f, 2.0f) && InRange(mode.in_scale, 0.25f, 2.0f) &&
+    const bool valid = InRange(mode.out_scale, 0.25f, 2.0f) && InRange(mode.in_scale, 0.25f, 2.0f) &&
         InRange(mode.out_bloom, 0, 32) && InRange(mode.in_bloom, 0, 32) &&
         InRange(mode.slot, 0.1f, 0.5f) && InRange(mode.preview_scale, 0.25f, 1) &&
-        InRange(mode.preview_opacity, 0, 1) && mode.script.Read(in);
+        InRange(mode.preview_opacity, 0, 1);
+    if (!valid || (in >> std::ws).eof()) return valid;
+    const auto start = in.tellg();
+    std::wstring marker;
+    in >> marker;
+    if (marker == L"script1") {
+        in.seekg(start);
+        if (!mode.script.Read(in)) return false;
+        if ((in >> std::ws).eof()) return true;
+        in >> marker;
+    }
+    if (marker == L"draw1") return mode.duration_ms > 0 && ReadDrawScript(in, mode.draw_script);
+    return (marker == L"embers1" || marker == L"particles1") && mode.duration_ms > 0 &&
+        ReadEmbers(in, mode.embers, marker == L"particles1");
 }
 
 constexpr const wchar_t* kMasks[] = {L"clip", L"linear", L"radial", L"fade", L"step"};
@@ -73,14 +122,44 @@ bool ReadReveal(std::wistream& in, RevealEffect& effect) {
         (effect.dx != 0 || effect.dy != 0) && InRange(effect.feather, 0.005f, 0.5f) &&
         InRange(effect.accent, 0, 1) && InRange(effect.radius, 0.5f, 2) &&
         InRange(effect.solid, 0.05f, 0.95f) &&
-        (effect.accent == 0 || (effect.mask == RevealMask::Linear && effect.dx == 1 && effect.dy == 0)) &&
-        effect.script.Read(in) && (effect.script.Empty() || (effect.mask != RevealMask::Clip && effect.mask != RevealMask::Step));
+        (effect.accent == 0 || (effect.mask == RevealMask::Linear && effect.dx == 1 && effect.dy == 0));
     if (!valid || (in >> std::ws).eof()) return valid;
-    std::wstring preview;
-    return effect.mask == RevealMask::Fade && !effect.script.Empty() &&
-        (in >> preview >> effect.preview_distance) && preview == L"ahead1" &&
-        InRange(effect.preview_distance, 1, 8) && effect.preview_script.Read(in) &&
-        !effect.preview_script.Empty();
+    const auto start = in.tellg();
+    std::wstring marker;
+    in >> marker;
+    if (marker == L"script1") {
+        in.seekg(start);
+        if (effect.mask == RevealMask::Clip || effect.mask == RevealMask::Step ||
+            !effect.script.Read(in)) return false;
+        if ((in >> std::ws).eof()) return true;
+        in >> marker;
+    }
+    if (marker == L"ahead1") {
+        if (effect.mask != RevealMask::Fade || effect.script.Empty() ||
+            !(in >> effect.preview_distance) || !InRange(effect.preview_distance, 1, 8) ||
+            !effect.preview_script.Read(in) || effect.preview_script.Empty()) return false;
+        if ((in >> std::ws).eof()) return true;
+        in >> marker;
+    }
+    if (marker == L"draw1") return ReadDrawScript(in, effect.draw_script);
+    return (marker == L"embers1" || marker == L"particles1") &&
+        ReadEmbers(in, effect.embers, marker == L"particles1");
+}
+
+void WriteEmbers(std::wostream& out, const std::optional<EmberEffect>& embers) {
+    if (!embers) return;
+    const auto& effect = *embers;
+    out << L" particles1 "
+        << effect.count << ' ' << effect.lifetime_ms << ' ' << effect.size << ' '
+        << effect.velocity_x << ' ' << effect.velocity_y << ' '
+        << std::hex << std::setfill(L'0') << std::setw(6) << effect.hot_color << ' '
+        << std::setw(6) << effect.ash_color << std::dec << std::setfill(L' ');
+    if (effect.program) {
+        const auto& program = *effect.program;
+        for (const auto* script : {&program.x, &program.y, &program.size, &program.opacity, &program.color})
+            script->Write(out);
+        if (program.centered) out << L" center1";
+    }
 }
 
 void WriteInfo(std::wostream& out, const EffectInfo& info) {
@@ -89,7 +168,7 @@ void WriteInfo(std::wostream& out, const EffectInfo& info) {
 }
 }
 
-bool AnimationScript::Read(std::wistream& input) {
+bool AnimationScript::Read(std::wistream& input, bool particle) {
     if ((input >> std::ws).eof()) return true;
     std::wstring version;
     if (!(input >> version >> std::quoted(m_source)) || version != L"script1" ||
@@ -105,8 +184,9 @@ bool AnimationScript::Read(std::wistream& input) {
     };
     while (tokens >> token) {
         if (m_code.size() == 64) return false;
-        if (token == L"t") {
-            m_code.push_back({Op::Progress});
+        if (token == L"t" || (particle && (token == L"i" || token == L"r"))) {
+            const auto variable = token == L"t" ? Op::Progress : token == L"i" ? Op::Index : Op::Variation;
+            m_code.push_back({variable});
             ++depth;
             continue;
         }
@@ -134,13 +214,19 @@ void AnimationScript::Write(std::wostream& output) const {
 }
 
 float AnimationScript::Evaluate(float progress, float fallback) const {
+    return std::clamp(EvaluateParticle(progress, 0.0f, 0.0f, fallback), 0.0f, 1.0f);
+}
+
+float AnimationScript::EvaluateParticle(float age, float index, float variation, float fallback) const {
     if (Empty()) return fallback;
     std::array<float, 64> stack;
     size_t depth = 0;
     for (const auto& instruction : m_code) {
         switch (instruction.op) {
         case Op::Constant: stack[depth++] = instruction.value; continue;
-        case Op::Progress: stack[depth++] = progress; continue;
+        case Op::Progress: stack[depth++] = age; continue;
+        case Op::Index: stack[depth++] = index; continue;
+        case Op::Variation: stack[depth++] = variation; continue;
         case Op::Sin: stack[depth - 1] = std::sin(stack[depth - 1]); continue;
         default: break;
         }
@@ -157,7 +243,7 @@ float AnimationScript::Evaluate(float progress, float fallback) const {
         }
         if (!std::isfinite(left)) return fallback;
     }
-    return std::clamp(stack[0], 0.0f, 1.0f);
+    return std::isfinite(stack[0]) ? stack[0] : fallback;
 }
 
 std::wstring LegacyDisplayEffectId(int value) {
@@ -224,6 +310,8 @@ std::wstring EffectPack::Encode() const {
             << mode.out_bloom << ' ' << mode.in_bloom << ' '
             << mode.slot << ' ' << mode.preview_scale << ' ' << mode.preview_opacity;
         mode.script.Write(out);
+        WriteEmbers(out, mode.embers);
+        if (!mode.draw_script.empty()) out << L" draw1 " << std::quoted(mode.draw_script);
         out << '\n';
     }
     for (const auto& effect : reveals) {
@@ -236,6 +324,8 @@ std::wstring EffectPack::Encode() const {
             out << L" ahead1 " << effect.preview_distance;
             effect.preview_script.Write(out);
         }
+        WriteEmbers(out, effect.embers);
+        if (!effect.draw_script.empty()) out << L" draw1 " << std::quoted(effect.draw_script);
         out << '\n';
     }
     return out.str();

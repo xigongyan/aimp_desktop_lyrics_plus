@@ -1,3 +1,4 @@
+#include "effect_draw_script.h"
 #include "lyrics_window.h"
 
 #include <algorithm>
@@ -62,6 +63,106 @@ struct GlyphGlow {
     float radius;
 };
 
+void DrawEffectScript(ID2D1Factory* factory, ID2D1RenderTarget* target,
+                      ID2D1SolidColorBrush* brush, const std::wstring& script,
+                      const D2D1_RECT_F& bounds, const EffectDrawFrame& frame, float scale,
+                      unsigned& remaining_scripts) {
+    if (!brush || script.empty() || remaining_scripts == 0) return;
+    --remaining_scripts;
+    std::vector<EffectDrawCommand> commands;
+    if (!RunEffectDrawScript(script, frame, commands)) return;
+    const float cx = (bounds.left + bounds.right) * 0.5f;
+    const float cy = (bounds.top + bounds.bottom) * 0.5f;
+    const auto previous_color = brush->GetColor();
+    const auto previous_opacity = brush->GetOpacity();
+    const auto point = [&](const auto& coordinates, unsigned i) {
+        return D2D1::Point2F(cx + coordinates[i] * scale, cy + coordinates[i + 1] * scale);
+    };
+    for (const auto& cmd : commands) {
+        brush->SetColor(D2D1::ColorF(cmd.rgb));
+        brush->SetOpacity(cmd.opacity);
+        const auto& coords = cmd.coordinates;
+        switch (cmd.shape) {
+        case EffectDrawCommand::Shape::Ellipse:
+            target->FillEllipse(D2D1::Ellipse(point(coords, 0), coords[2] * scale, coords[3] * scale), brush);
+            break;
+        case EffectDrawCommand::Shape::Ring:
+            target->DrawEllipse(D2D1::Ellipse(point(coords, 0), coords[2] * scale, coords[3] * scale),
+                                brush, cmd.stroke * scale);
+            break;
+        case EffectDrawCommand::Shape::Line:
+            target->DrawLine(point(coords, 0), point(coords, 2), brush, cmd.stroke * scale);
+            break;
+        case EffectDrawCommand::Shape::Polygon: {
+            Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
+            Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+            if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) break;
+            sink->BeginFigure(point(coords, 0), D2D1_FIGURE_BEGIN_FILLED);
+            for (unsigned i = 1; i < cmd.points; ++i) sink->AddLine(point(coords, i * 2));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if (SUCCEEDED(sink->Close())) target->FillGeometry(path.Get(), brush);
+            break;
+        }
+        }
+    }
+    brush->SetColor(previous_color);
+    brush->SetOpacity(previous_opacity);
+}
+
+void DrawScriptedParticles(ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush, const EmberEffect& effect,
+                const D2D1_RECT_F& text_rect, float text_width, uint32_t seed,
+                float duration, float elapsed, float dpi_scale) {
+    if (!brush || !effect.program || text_width <= 0.0f || duration <= 0.0f) return;
+    const float center_x = (text_rect.left + text_rect.right) * 0.5f;
+    const float text_height = text_rect.bottom - text_rect.top;
+    // Derive positions from the outgoing line and elapsed time. Paused
+    // frames are identical, and ending or seeking a transition drops its particles.
+    seed ^= 0x9e3779b9u;
+    const auto random = [&] {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / 16777216.0f;
+    };
+    const auto hot = D2D1::ColorF(effect.hot_color);
+    const auto ash = D2D1::ColorF(effect.ash_color);
+    const auto previous_color = brush->GetColor();
+    const auto previous_opacity = brush->GetOpacity();
+    const auto& program = *effect.program;
+    const bool centered = program.centered;
+    for (int i = 0; i < effect.count; ++i) {
+        const float stagger = random() * duration * 0.24f;
+        const float spread_x = (random() - 0.5f) * text_width;
+        const float spread_y = (0.30f + random() * 0.40f) * text_height;
+        const float birth = centered ? 0.0f : stagger;
+        const float origin_x = center_x + (centered ? 0.0f : spread_x);
+        const float origin_y = text_rect.top + (centered ? text_height * 0.5f : spread_y);
+        random();
+        random();
+        const float size = effect.size * (0.5f + random() * 0.8f);
+        const float lifetime = (std::min)(static_cast<float>(effect.lifetime_ms), duration - birth);
+        const float age = (elapsed - birth) / lifetime;
+        if (age <= 0.0f || age >= 1.0f) continue;
+        const float index = static_cast<float>(i) / std::max(1, effect.count - 1);
+        const float variation = static_cast<float>((seed ^ (seed >> 16)) & 0xffffu) / 65535.0f;
+        const float dx = std::clamp(program.x.EvaluateParticle(age, index, variation, 0.0f), -512.0f, 512.0f);
+        const float dy = std::clamp(program.y.EvaluateParticle(age, index, variation, 0.0f), -512.0f, 512.0f);
+        const float scale = std::clamp(program.size.EvaluateParticle(age, index, variation, 1.0f), 0.0f, 3.0f);
+        const float alpha = std::clamp(program.opacity.EvaluateParticle(age, index, variation, 0.0f), 0.0f, 1.0f);
+        const float color = std::clamp(program.color.EvaluateParticle(age, index, variation, 0.0f), 0.0f, 1.0f);
+        if (alpha <= 0.0f || scale <= 0.0f) continue;
+        const auto position = D2D1::Point2F(origin_x + dx * dpi_scale, origin_y + dy * dpi_scale);
+        const float radius = (centered ? effect.size : size) * dpi_scale * scale;
+        brush->SetColor(D2D1::ColorF(
+            hot.r + (ash.r - hot.r) * color, hot.g + (ash.g - hot.g) * color,
+            hot.b + (ash.b - hot.b) * color));
+        brush->SetOpacity(alpha * 0.22f);
+        target->FillEllipse(D2D1::Ellipse(position, radius * 2.2f, radius * 2.2f), brush);
+        brush->SetOpacity(alpha);
+        target->FillEllipse(D2D1::Ellipse(position, radius, radius * 0.8f), brush);
+    }
+    brush->SetColor(previous_color);
+    brush->SetOpacity(previous_opacity);
+}
+
 // Clip the original glyph geometry at the color boundary so DirectWrite
 // shapes the text once and a moving edge can pass through a single glyph.
 class GlyphGeometryRenderer final : public IDWriteTextRenderer {
@@ -73,12 +174,14 @@ public:
                           ID2D1LinearGradientBrush* fill_gradient,
                           ID2D1LinearGradientBrush* highlight_gradient,
                           const GlyphGlow& base_glow, const GlyphGlow& played_glow,
-                          D2D1_COLOR_F played_outline, const RevealEffect& reveal_style)
+                          D2D1_COLOR_F played_outline, const RevealEffect& reveal_style, float glyph_duration,
+                          unsigned& draw_script_budget)
         : m_factory(factory), m_target(target), m_outline(outline),
           m_fill(fill), m_stroke_width(stroke_width), m_stroke_style(stroke_style),
           m_highlight(highlight), m_played(played), m_fill_gradient(fill_gradient),
           m_highlight_gradient(highlight_gradient), m_base_glow(base_glow), m_played_glow(played_glow),
-          m_played_outline(played_outline), m_reveal_style(reveal_style),
+          m_played_outline(played_outline), m_reveal_style(reveal_style), m_glyph_duration(glyph_duration),
+          m_draw_script_budget(draw_script_budget),
           m_unplayed_outline(outline->GetColor()) {}
 
     HRESULT WINAPI QueryInterface(REFIID riid, void** object) override {
@@ -335,6 +438,20 @@ private:
     }
 
     void DrawColoredGlyphs(ID2D1Geometry* geometry, const HighlightSpan* cell) {
+        const auto glyph = m_glyph_ordinal++;
+        const auto emit = [&](float fraction, const D2D1_RECT_F& bounds) {
+            if (fraction <= 0.0f || fraction >= 1.0f) return;
+            const float scale = m_stroke_width * 0.5f;
+            DrawEffectScript(m_factory, m_target, m_outline, m_reveal_style.draw_script,
+                bounds, {fraction, (bounds.right - bounds.left) / scale,
+                         (bounds.bottom - bounds.top) / scale, glyph}, scale, m_draw_script_budget);
+            if (!m_reveal_style.embers) return;
+            const auto& effect = *m_reveal_style.embers;
+            const float duration = std::min(m_glyph_duration, effect.lifetime_ms * 1.24f);
+            DrawScriptedParticles(m_target, m_outline, effect, bounds,
+                       bounds.right - bounds.left, glyph, duration,
+                       duration * fraction, m_stroke_width * 0.5f);
+        };
         auto draw = [&](bool played) { DrawPalette(geometry, played); };
         if (!m_fill_gradient && !m_highlight_gradient && m_played.empty()) {
             draw(false);
@@ -357,7 +474,8 @@ private:
         const float padding = m_stroke_width + (std::max)(m_base_glow.radius, m_played_glow.radius) + 1.0f;
         const float left = bounds.left - padding;
         const float right = bounds.right + padding;
-        if (cell && m_reveal_style.mask != RevealMask::Clip) {
+        float particle_progress = 0.0f;
+        if (cell && (m_reveal_style.mask != RevealMask::Clip || m_reveal_style.embers || !m_reveal_style.draw_script.empty())) {
             float played_width = 0.0f;
             float previous_edge = cell->left - (std::numeric_limits<float>::max)();
             for (const auto& span : m_played) {
@@ -380,17 +498,25 @@ private:
             if (m_reveal_style.mask == RevealMask::Step ||
                 played_width <= 0.0f || played_width >= width - 0.01f) {
                 draw(played_width > 0.0f);
+                emit(width > 0.0f ? played_width / width : 0.0f, bounds);
                 return;
             }
             const auto layer_bounds = D2D1::RectF(left, bounds.top - padding,
                                                    right, bounds.bottom + padding);
             const float fraction = played_width / width;
-            const float scripted = m_reveal_style.script.Evaluate(fraction, fraction);
-            if (scripted <= 0.0f || scripted >= 1.0f) {
-                draw(scripted >= 1.0f);
-                return;
+            particle_progress = fraction;
+            if (m_reveal_style.mask != RevealMask::Clip) {
+                const float scripted = m_reveal_style.script.Evaluate(fraction, fraction);
+                if (scripted <= 0.0f || scripted >= 1.0f) {
+                    draw(scripted >= 1.0f);
+                    emit(fraction, bounds);
+                    return;
+                }
+                if (DrawAnimatedGlyph(geometry, layer_bounds, bounds, scripted)) {
+                    emit(fraction, bounds);
+                    return;
+                }
             }
-            if (DrawAnimatedGlyph(geometry, layer_bounds, bounds, scripted)) return;
         }
         const auto draw_slice = [&](float from, float to, bool played) {
             if (to <= from) return;
@@ -427,6 +553,7 @@ private:
             position = end;
         }
         draw_slice(position, right, false);
+        emit(particle_progress, bounds);
     }
 
     ID2D1Factory* m_factory;
@@ -444,6 +571,9 @@ private:
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_glow_brush;
     D2D1_COLOR_F m_played_outline;
     const RevealEffect& m_reveal_style;
+    float m_glyph_duration;
+    unsigned& m_draw_script_budget;
+    uint32_t m_glyph_ordinal = 0;
     D2D1_COLOR_F m_unplayed_outline;
     Microsoft::WRL::ComPtr<ID2D1Layer> m_reveal_layer;
     Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_linear_mask;
@@ -546,7 +676,7 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
                            const std::vector<LyricWord>* words, int64_t elapsed_ms,
                            float line_duration, D2D1_COLOR_F played_outline,
                            const GlyphGlow& base_glow, const GlyphGlow& played_glow,
-                           const RevealEffect& reveal_style) {
+                           const RevealEffect& reveal_style, unsigned& draw_script_budget) {
     if (!dwrite || !d2d || !target || !format || text.empty()) return S_OK;
     const FLOAT width = (std::max)(0.0f, rect.right - rect.left);
     const FLOAT height = (std::max)(0.0f, rect.bottom - rect.top);
@@ -561,7 +691,9 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
             : std::vector<HighlightSpan>{};
         GlyphGeometryRenderer renderer(d2d, target, outline, fill, stroke_width, stroke_style,
                                        highlight, spans, fill_gradient, highlight_gradient,
-                                       base_glow, played_glow, played_outline, reveal_style);
+                                       base_glow, played_glow, played_outline, reveal_style,
+                                       std::max(1.0f, line_duration / static_cast<float>(text.size())),
+                                       draw_script_budget);
         hr = layout->Draw(nullptr, &renderer, rect.left, rect.top);
         layout->Release();
     }
@@ -1422,6 +1554,7 @@ void LyricsWindow::Render() {
     }
 
     // ---- Lyrics ----
+    unsigned draw_script_budget = 12;
     auto draw_outlined = [&](const std::wstring& text, IDWriteTextFormat* fmt,
                              const D2D1_RECT_F& rc, float opacity,
                              const std::vector<LyricWord>* words = nullptr,
@@ -1453,7 +1586,7 @@ void LyricsWindow::Render() {
                            highlight, m_grad_cur, highlight_gradient, words,
                            elapsed_ms, line_duration, m_theme.outline_next,
                            render_glow(m_theme.base_glow), render_glow(m_theme.played_glow),
-                           m_reveal_effect);
+                           m_reveal_effect, draw_script_budget);
     };
 
     struct Placement {
@@ -1463,12 +1596,25 @@ void LyricsWindow::Render() {
         float bloom = 0.0f;
         bool preview = false;
         float x = 0.0f;
+        bool emit_embers = false;
     };
     const auto& mode = m_display_effect;
     const bool relay = mode.relay;
     const auto center = D2D1::Point2F(w * 0.5f, h * 0.5f);
+    const auto draw_embers = [&](const D2D1_RECT_F& rect, float width, int line) {
+        if (!mode.draw_script.empty() && mode.duration_ms > 0) {
+            const float progress = static_cast<float>(m_line_fade_elapsed_ms) / mode.duration_ms;
+            DrawEffectScript(m_d2d_factory, target, m_effect_brush, mode.draw_script, rect,
+                {std::clamp(progress, 0.0f, 1.0f), width / m_dpi_scale,
+                 (rect.bottom - rect.top) / m_dpi_scale, static_cast<uint32_t>(line)}, m_dpi_scale, draw_script_budget);
+        }
+        if (mode.embers)
+            DrawScriptedParticles(target, m_effect_brush, *mode.embers, rect, width, static_cast<uint32_t>(line),
+                       static_cast<float>(mode.duration_ms), static_cast<float>(m_line_fade_elapsed_ms),
+                       m_dpi_scale);
+    };
     auto draw_lyric_block = [&](int active_line, const Placement& placement) {
-        if (placement.opacity <= 0.0f) return;
+        if (placement.opacity <= 0.0f && !placement.emit_embers) return;
         if (active_line < 0 || static_cast<size_t>(active_line) >= m_lyrics.lines.size()) return;
         const float layout_width = w / placement.scale;
         const float left = (w - layout_width) * 0.5f;
@@ -1540,6 +1686,7 @@ void LyricsWindow::Render() {
             rc.right += ox_cur;
             draw_outlined(line.text, m_fmt_current, rc, opacity,
                           live ? &line.words : nullptr, elapsed_ms, raw_duration, placement.bloom);
+            if (placement.emit_embers) draw_embers(rc, pan_w_cur, cur);
             y += lh_cur;
 
             if (!line.translation.empty()) {
@@ -1558,6 +1705,7 @@ void LyricsWindow::Render() {
             const D2D1_RECT_F rc = {left + ox, y, right + ox, y + line_h};
             draw_outlined(active.text, m_fmt_current, rc, opacity,
                           live ? &active.words : nullptr, elapsed_ms, raw_duration, placement.bloom);
+            if (placement.emit_embers) draw_embers(rc, pan_w_cur, cur);
         }
         target->SetTransform(previous_transform);
     };
@@ -1580,8 +1728,11 @@ void LyricsWindow::Render() {
             const float scale = (std::min)(1.0f, slot / max_block_height);
             const float preview_scale = mode.preview_scale;
             const float preview_opacity = mode.preview_opacity;
-            if (transitioning)
-                draw_lyric_block(m_line_fade_from, {remaining, main_y - slot * progress, scale});
+            if (transitioning) {
+                Placement outgoing{remaining, main_y - slot * progress, scale};
+                outgoing.emit_embers = mode.embers.has_value() || !mode.draw_script.empty();
+                draw_lyric_block(m_line_fade_from, outgoing);
+            }
             draw_lyric_block(m_current_line, {preview_opacity + (1.0f - preview_opacity) * progress,
                 main_y + slot * remaining, scale * (preview_scale + (1.0f - preview_scale) * progress)});
             draw_lyric_block(m_current_line + 1, {preview_opacity * progress,
@@ -1596,6 +1747,7 @@ void LyricsWindow::Render() {
             outgoing.y = mode.out_y * m_dpi_scale * progress;
             outgoing.scale = 1.0f + (mode.out_scale - 1.0f) * progress;
             outgoing.bloom = mode.out_bloom * m_dpi_scale * bloom;
+            outgoing.emit_embers = mode.embers.has_value() || !mode.draw_script.empty();
             incoming.x = mode.in_x * m_dpi_scale * remaining;
             incoming.y = mode.in_y * m_dpi_scale * remaining;
             incoming.scale = 1.0f + (mode.in_scale - 1.0f) * remaining;

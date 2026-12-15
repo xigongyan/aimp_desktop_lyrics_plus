@@ -1,0 +1,3 @@
+AIMP-LYRIC-EFFECTS-1
+display worldend.scripted-sparks "Scripted Ember Drift" - 560 single smooth -11 -17 0.97 4 9 1.02 2 0.5 0.46 0.86 0.65 particles1 26 490 1.6 0 0 FFB877 652C32 script1 "t -24 * t 5 * r 6.28 * + sin t * 16 * +" script1 "t t * -54 * i 12 * t * -" script1 "1 t 0.72 * -" script1 "t 12 * 1 min 1 t - *" script1 "t t *"
+reveal worldend.scripted-glyph-sparks "Scripted Glyph Sparks" - radial 1 0 0.10 0 1.18 0.60 particles1 5 180 1.2 0 0 FFCC8E 8F3A35 script1 "r 0.5 - t * 28 * t 8 * +" script1 "t t * -18 * i 8 * t * -" script1 "1 t 0.70 * -" script1 "t 10 * 1 min 1 t - *" script1 "t"

@@ -1,3 +1,4 @@
+#include "effect_draw_script.h"
 #include "effect_plugins.h"
 
 #include <iostream>
@@ -45,5 +46,45 @@ int main() {
     if (registry.Remove(registry.Builtin()) != 0 || registry.Remove(pack) != 2 ||
         registry.Remove(pack) != 0 || registry.Display(L"example.slow").info.id != kDefaultDisplayEffect ||
         registry.Reveal(L"example.new").mask != RevealMask::Fade) return 14;
+    EffectPack particles;
+    const std::wstring emitter =
+        L"AIMP-LYRIC-EFFECTS-1\n"
+        L"display particles \"Embers\" - 560 single smooth -11 -17 0.97 4 9 1.02 2 0.5 0.46 0.86 0.65 "
+        L"script1 \"t\" embers1 26 490 1.6 -45 -82 FFB877 652C32\n"
+        L"reveal glyph-embers \"Ember Seep\" - radial 1 0 0.10 0 1.18 0.60 embers1 5 180 1.2 24 -72 FFCC8E 8F3A35\n";
+    if (!EffectPack::Parse(emitter, particles) || !EffectPack::Parse(particles.Encode(), decoded) ||
+        decoded.displays.front().embers || decoded.displays.front().script.Empty() ||
+        decoded.reveals.front().embers || decoded.reveals.front().mask != RevealMask::Radial) return 15;
+    auto invalid_emitter = emitter;
+    invalid_emitter.replace(invalid_emitter.find(L"embers1 26"), 10, L"embers1 99");
+    if (EffectPack::Parse(invalid_emitter, decoded)) return 16;
+    const std::wstring script_particles =
+        L"AIMP-LYRIC-EFFECTS-1\n"
+        L"reveal scripted-particles \"Scripted\" - radial 1 0 0.10 0 1.18 0.60 "
+        L"particles1 3 180 1.2 0 0 FFCC8E 8F3A35 "
+        L"script1 \"t i * -80 *\" script1 \"r -20 *\" script1 \"1 t -\" script1 \"1 t -\" script1 \"t\"\n";
+    if (!EffectPack::Parse(script_particles, particles) ||
+        !EffectPack::Parse(particles.Encode(), decoded) ||
+        !decoded.reveals.front().embers->program) return 17;
+    const auto& program = *decoded.reveals.front().embers->program;
+    if (program.x.EvaluateParticle(0.5f, 0.5f, 0.0f, 0.0f) != -20 ||
+        program.y.EvaluateParticle(0.5f, 0.5f, 0.5f, 0.0f) != -10 ||
+        program.opacity.EvaluateParticle(0.5f, 0.0f, 0.0f, 0.0f) != 0.5f) return 18;
+    std::vector<EffectDrawCommand> commands;
+    if (!RunEffectDrawScript(L"for i=1,4 do ellipse(0xFFFFFF,t,i,0,2,2) end; ring(10,1,0,0,2,2,1)",
+            {0.4f, 100, 30, 1}, commands) || commands.size() != 5 ||
+        commands.front().opacity != 0.4f || commands.back().shape != EffectDrawCommand::Shape::Ring)
+        return 19;
+    if (RunEffectDrawScript(L"while true do end", {}, commands) ||
+        RunEffectDrawScript(L"os.execute('echo unexpected')", {}, commands) ||
+        RunEffectDrawScript(L"local a={} for i=1,100000 do a[i]={} end", {}, commands) ||
+        RunEffectDrawScript(L"for i=1,257 do ellipse(10,1,0,0,2,2) end", {}, commands) ||
+        commands.size() != 5) return 20;
+    const std::wstring lua_effect = L"AIMP-LYRIC-EFFECTS-1\n"
+        L"display lua.demo \"Lua\" - 300 single linear 0 0 1 0 0 1 0 0 0.46 0.86 0.65 "
+        L"draw1 \"ellipse(0xAABBCC,t,0,0,4,4)\"\n";
+    if (!EffectPack::Parse(lua_effect, particles) ||
+        !EffectPack::Parse(particles.Encode(), decoded) ||
+        decoded.displays.front().draw_script != L"ellipse(0xAABBCC,t,0,0,4,4)") return 21;
     std::cout << "Built-in effects, legacy IDs, plugin round trip and validation passed.\n";
 }

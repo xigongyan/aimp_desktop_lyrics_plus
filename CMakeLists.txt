@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(aimp_desktop_lyrics_plus VERSION 2.0.0 LANGUAGES CXX)
+project(aimp_desktop_lyrics_plus VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,16 +21,29 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AIMP_EFFECT_PA
 file(READ "${AIMP_EFFECT_PACK}" AIMP_BUILTIN_EFFECTS)
 configure_file(src/effect_builtin.h.in generated/effect_builtin.h @ONLY)
 
+include(FetchContent)
+FetchContent_Declare(lyrics_lua
+    URL https://www.lua.org/ftp/lua-5.4.8.tar.gz
+    URL_HASH SHA256=4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
+)
+FetchContent_MakeAvailable(lyrics_lua)
+file(GLOB AIMP_LUA_SOURCES "${lyrics_lua_SOURCE_DIR}/src/*.c")
+list(FILTER AIMP_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|ltests|lbaselib|lcorolib|ldblib|liolib|lmathlib|loadlib|loslib|lstrlib|ltablib|lutf8lib|linit)\\.c$")
+
 # --- Lyrics Window (static lib) ---
 add_library(lyrics_window STATIC
     src/lyrics_window.cpp
     src/lyrics_window.h
     src/effect_plugins.cpp
+    src/effect_draw_script.cpp
+    src/effect_draw_script.h
+    ${AIMP_LUA_SOURCES}
     src/effect_plugins.h
     src/font_dialog.cpp
     src/font_dialog.h
 )
-target_include_directories(lyrics_window PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(lyrics_window PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated" "${lyrics_lua_SOURCE_DIR}/src")
 target_link_libraries(lyrics_window PUBLIC
     lyrics_provider
     d2d1

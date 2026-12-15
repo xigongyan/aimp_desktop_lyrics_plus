@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <iosfwd>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,13 +19,14 @@ struct EffectInfo {
 
 class AnimationScript {
 public:
-    bool Read(std::wistream& input);
+    bool Read(std::wistream& input, bool particle = false);
     void Write(std::wostream& output) const;
     float Evaluate(float progress, float fallback) const;
+    float EvaluateParticle(float age, float index, float variation, float fallback) const;
     bool Empty() const { return m_code.empty(); }
 
 private:
-    enum class Op { Constant, Progress, Add, Subtract, Multiply, Min, Max, Greater, Sin };
+    enum class Op { Constant, Progress, Index, Variation, Add, Subtract, Multiply, Min, Max, Greater, Sin };
     struct Instruction {
         Op op;
         float value = 0;
@@ -32,9 +35,27 @@ private:
     std::vector<Instruction> m_code;
 };
 
+struct ParticleProgram {
+    bool centered = false;
+    AnimationScript x, y, size, opacity, color;
+};
+
+struct EmberEffect {
+    std::optional<ParticleProgram> program;
+    int count = 0;
+    int lifetime_ms = 0;
+    float size = 0;
+    float velocity_x = 0;
+    float velocity_y = 0;
+    uint32_t hot_color = 0;
+    uint32_t ash_color = 0;
+};
+
 struct DisplayEffect {
     EffectInfo info;
     AnimationScript script;
+    std::optional<EmberEffect> embers;
+    std::wstring draw_script;
     int duration_ms = 180;
     bool relay = false;
     bool smooth = true;
@@ -50,6 +71,8 @@ enum class RevealMask { Clip, Linear, Radial, Fade, Step };
 
 struct RevealEffect {
     EffectInfo info;
+    std::optional<EmberEffect> embers;
+    std::wstring draw_script;
     AnimationScript script;
     AnimationScript preview_script;
     float preview_distance = 0;
