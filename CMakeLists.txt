@@ -26,6 +26,12 @@ FetchContent_Declare(lyrics_lua
     URL https://www.lua.org/ftp/lua-5.4.8.tar.gz
     URL_HASH SHA256=4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
 )
+FetchContent_Declare(lyrics_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    SOURCE_SUBDIR single_include
+)
+FetchContent_MakeAvailable(lyrics_json)
 FetchContent_MakeAvailable(lyrics_lua)
 file(GLOB AIMP_LUA_SOURCES "${lyrics_lua_SOURCE_DIR}/src/*.c")
 list(FILTER AIMP_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|ltests|lbaselib|lcorolib|ldblib|liolib|lmathlib|loadlib|loslib|lstrlib|ltablib|lutf8lib|linit)\\.c$")
@@ -35,6 +41,8 @@ add_library(lyrics_window STATIC
     src/lyrics_window.cpp
     src/lyrics_window.h
     src/effect_plugins.cpp
+    src/style_package_json.cpp
+    src/style_package_json.h
     src/effect_draw_script.cpp
     src/effect_draw_script.h
     ${AIMP_LUA_SOURCES}
@@ -43,7 +51,8 @@ add_library(lyrics_window STATIC
     src/font_dialog.h
 )
 target_include_directories(lyrics_window PRIVATE
-    "${CMAKE_CURRENT_BINARY_DIR}/generated" "${lyrics_lua_SOURCE_DIR}/src")
+    "${CMAKE_CURRENT_BINARY_DIR}/generated" "${lyrics_lua_SOURCE_DIR}/src"
+    "${lyrics_json_SOURCE_DIR}/single_include")
 target_link_libraries(lyrics_window PUBLIC
     lyrics_provider
     d2d1

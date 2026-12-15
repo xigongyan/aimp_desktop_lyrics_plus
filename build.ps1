@@ -71,6 +71,7 @@ New-Item -ItemType Directory -Path (Join-Path $pkg 'x64') -Force | Out-Null
 
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\ReadMe.txt') -Destination $pkg
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\Lua-LICENSE.txt') -Destination $pkg
+Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging\JSON-LICENSE.txt') -Destination $pkg
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\english.lng') -Destination (Join-Path $pkg 'Langs')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Langs\simplified_chinese.lng') -Destination (Join-Path $pkg 'Langs')
 Copy-Item -LiteralPath $dll -Destination (Join-Path $pkg 'x64\aimp_desktop_lyrics_plus.dll')

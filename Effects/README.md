@@ -65,3 +65,9 @@
 颜色用 0xRRGGBB，透明度为 0 到 1。脚本可使用 Lua 的变量、循环和函数，以及宿主提供的 sin 和 cos。运行时使用独立状态与内存、指令及绘制数量限制。发生错误时当前脚本的绘制指令会被丢弃，歌词照常绘制。
 
 [可导入的黑洞与小星球脚本](lua-orbits.aimpleffects)
+
+## JSON 样式包
+
+新版导出使用 UTF-8 JSON。根字段 format 为 AIMP-LYRIC-BUNDLE 或 AIMP-LYRIC-STYLE，version 为 1。style 用具名字段保存字体、颜色、发光和效果 ID。一体包的 effects 数组保存具名的显示与染色字段，包括 Lua 和粒子脚本。单独的 .aimpleffects 文本仍可导入。
+
+colors 下的颜色用四项 RGBA 数组，分量为 0 到 1。发光的 radius 为整数，color 可为 RGBA 数组或 null。JSON 对象字段顺序可调整。插件仍可读取旧版文本样式和一体包。

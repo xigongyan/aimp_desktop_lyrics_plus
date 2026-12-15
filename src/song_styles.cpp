@@ -1,4 +1,5 @@
 #include "song_styles.h"
+#include "style_package_json.h"
 
 #include <algorithm>
 #include <cmath>
@@ -224,12 +225,19 @@ bool DecodeStyle(const std::wstring& text, std::wstring& name, LyricTheme& theme
 }
 
 bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme) {
-    return WriteStyleText(path, EncodeStyle(name, theme));
+    std::wstring json;
+    return EncodeStylePackageJson(EncodeStyle(name, theme), nullptr, json) && WriteStyleText(path, json);
 }
 
 bool ImportSongStyle(const wchar_t* path, std::wstring& name, LyricTheme& theme) {
     std::wstring text;
-    return ReadStyleText(path, text) && DecodeStyle(text, name, theme);
+    if (!ReadStyleText(path, text)) return false;
+    const auto start = text.find_first_not_of(L" \t\r\n");
+    if (start != std::wstring::npos && text[start] == L'{') {
+        std::wstring style;
+        return DecodeStylePackageJson(text, style, nullptr) && DecodeStyle(style, name, theme);
+    }
+    return DecodeStyle(text, name, theme);
 }
 
 std::vector<std::wstring> MissingStyleEffects(const LyricTheme& theme, const EffectRegistry& registry) {
@@ -241,10 +249,10 @@ std::vector<std::wstring> MissingStyleEffects(const LyricTheme& theme, const Eff
 
 bool ExportSongStyleBundle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme,
                            const EffectPack& effects) {
-    std::wostringstream out;
-    out << L"AIMP-LYRIC-BUNDLE-1\n" << std::quoted(EncodeStyle(name, theme)) << '\n'
-        << std::quoted(effects.Encode()) << '\n';
-    return WriteStyleText(path, out.str());
+    const auto encoded_effects = effects.Encode();
+    std::wstring json;
+    return EncodeStylePackageJson(EncodeStyle(name, theme), &encoded_effects, json) &&
+        WriteStyleText(path, json);
 }
 
 bool ImportSongStyleBundle(const wchar_t* path, std::wstring& name, LyricTheme& theme, EffectPack& effects) {
@@ -254,7 +262,11 @@ bool ImportSongStyleBundle(const wchar_t* path, std::wstring& name, LyricTheme& 
     std::wstring version;
     in >> version;
     EffectPack parsed;
-    if (version == L"AIMP-LYRIC-BUNDLE-1") {
+    if (!version.empty() && version.front() == L'{') {
+        std::wstring style, pack;
+        if (!DecodeStylePackageJson(text, style, &pack) ||
+            !DecodeStyle(style, name, theme) || !EffectPack::Parse(pack, parsed)) return false;
+    } else if (version == L"AIMP-LYRIC-BUNDLE-1") {
         std::wstring style, pack;
         if (!(in >> std::quoted(style) >> std::quoted(pack)) || !(in >> std::ws).eof() ||
             !DecodeStyle(style, name, theme) || !EffectPack::Parse(pack, parsed)) return false;
