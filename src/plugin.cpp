@@ -564,7 +564,7 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     t.text_next_end     = rd_clr(L"Lyrics\\ColorNextEnd", {1,0.6588235f,0.8274510f,1});
     t.outline           = rd_clr(L"Lyrics\\ColorOutline", {0,0,0,0.75f});
     t.outline_next      = rd_clr(L"Lyrics\\ColorOutlineNext", {0,0,0,0.75f});
-    t.background_enabled = rd_int(L"Lyrics\\BackgroundEnabled", 0) != 0;
+    t.background_enabled = rd_int(L"Lyrics\\BackgroundEnabled", LyricTheme{}.background_enabled) != 0;
     t.background         = rd_clr(L"Lyrics\\BackgroundColor", {0,0,0,0.45f});
     t.custom_text_current     = rd_clr(L"Lyrics\\CustomColorCurrent", {0,1,1,1});
     t.custom_text_next        = rd_clr(L"Lyrics\\CustomColorNext", {0.5019608f,1,1,1});

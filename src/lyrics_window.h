@@ -52,7 +52,7 @@ struct LyricTheme {
     D2D1_COLOR_F custom_text_next        = {0.5019608f, 1.0f, 1.0f, 1.0f};   // 80FFFF
     D2D1_COLOR_F custom_text_current_end = {1.0f, 0.5019608f, 0.7529412f, 1.0f}; // FF80C0
     D2D1_COLOR_F custom_text_next_end    = {1.0f, 0.6588235f, 0.8274510f, 1.0f}; // FFA8D3
-    bool         background_enabled = false;
+    bool         background_enabled = true;
     D2D1_COLOR_F background      = {0.0f, 0.0f, 0.0f, 0.45f};
     float font_size_current      = 38.4f;
     float font_size_normal       = 32.0f;

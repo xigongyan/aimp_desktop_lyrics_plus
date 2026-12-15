@@ -1078,7 +1078,21 @@ void OptionsFrame::RunSongStyleAction(int action) {
         const auto& previous = m_lyrics->GetEffects().Imported();
         const bool added = registry.Imported().displays.size() != previous.displays.size() ||
                            registry.Imported().reveals.size() != previous.reveals.size();
-        SaveNamedStyle(std::move(imported_name), imported, added ? &registry : nullptr);
+        if (SaveNamedStyle(std::move(imported_name), imported, added ? &registry : nullptr)) {
+            Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+            Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
+            UINT32 index = 0;
+            BOOL found = FALSE;
+            if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                    reinterpret_cast<IUnknown**>(factory.GetAddressOf()))) &&
+                SUCCEEDED(factory->GetSystemFontCollection(&fonts, TRUE)) &&
+                SUCCEEDED(fonts->FindFamilyName(imported.font_name.c_str(), &index, &found)) && !found) {
+                const auto warning = Tr(L"StyleFontMissing",
+                    L"Style imported. This font is not installed, so lyrics may use a fallback font.") +
+                    L"\n\n" + imported.font_name;
+                MessageBoxW(owner, warning.c_str(), title.c_str(), MB_OK | MB_ICONWARNING);
+            }
+        }
     } else if (action == ExportStyle) {
         const auto& theme = styles.themes.at(name);
         const auto& effects = m_lyrics->GetEffects();
@@ -1832,28 +1846,30 @@ void OptionsFrame::Notification(int ID) {
         break;
 
     case AIMP_SERVICE_OPTIONSDIALOG_NOTIFICATION_RESET: {
+        const LyricTheme defaults;
         if (m_font_sz) m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_VALUE, 32);
         if (m_opacity) m_opacity->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, 100);
         UpdateOpacityLabel();
         if (m_opacity_next) m_opacity_next->SetValueAsInt32(AIMPUI_SLIDER_PROPID_VALUE, 100);
         UpdateOpacityNextLabel();
         if (m_show_background) m_show_background->SetValueAsInt32(
-            AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_UNCHECKED);
+            AIMPUI_CHECKBOX_PROPID_STATE,
+            defaults.background_enabled ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
         if (m_background_opacity) m_background_opacity->SetValueAsInt32(
             AIMPUI_SLIDER_PROPID_VALUE, 45);
         UpdateBackgroundOpacityLabel();
         if (m_show_trans) m_show_trans->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
         if (m_pin) m_pin->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_CHECKED);
         if (m_lock) m_lock->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, AIMPUI_CHECKSTATE_UNCHECKED);
-        SetLyricColors(LyricTheme{});
-        SetGradientMidpoints(LyricTheme{});
-        m_background_color.color = LyricTheme{}.background;
+        SetLyricColors(defaults);
+        SetGradientMidpoints(defaults);
+        m_background_color.color = defaults.background;
         RefreshColorInput(m_background_color);
         m_font_name  = L"\u5FAE\u8F6F\u96C5\u9ED1";
         m_font_weight = DWRITE_FONT_WEIGHT_REGULAR;
         m_font_style = DWRITE_FONT_STYLE_NORMAL;
         m_font_face_label.clear();
-        InitEffects(LyricTheme{});
+        InitEffects(defaults);
         m_scheme_index = kLyricCustomIndex;
         if (m_combo_scheme)
             m_combo_scheme->SetValueAsInt32(
