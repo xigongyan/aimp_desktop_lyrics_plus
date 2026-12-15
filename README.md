@@ -1,85 +1,47 @@
 # AIMP Desktop Lyrics Plus
 
-Current version **v2.0.0**
+A synchronized desktop lyrics plugin for **AIMP 5.40 on Windows (x64)**. Follow a song word by word in a floating overlay, dock the lyrics to the player, or give individual tracks their own typography, colors, and animations.
 
-[English](README.md) | [简体中文](README_zh-CN.md) | [Русский](README_ru-RU.md)
+[简体中文](README_zh-CN.md) · [Русский](README_ru-RU.md) · [Build from source](BUILD.md) · [Changelog](CHANGELOG.md)
 
-![Language](https://img.shields.io/badge/language-C%2B%2B-00599C)
-![Version](https://img.shields.io/github/v/release/cirtuslab/aimp_desktop_lyrics?label=version&color=blue)
-![License](https://img.shields.io/badge/license-MIT-green)
-![AIMP](https://img.shields.io/badge/AIMP-5%2B-orange)
+## Install and get started
 
-A desktop lyrics overlay plugin for [AIMP](https://www.aimp.ru/) 5.x.
+1. Get an `.aimppack` from the [fork's Releases](https://github.com/xigongyan/aimp_desktop_lyrics_plus/releases) if a build is available, or [build it locally](BUILD.md).
+2. Double-click the package or install it in **AIMP Options → Plugins → Install**, then restart AIMP.
+3. Press **Ctrl+D** to show or hide the floating overlay. Right-click the overlay for playback controls and a shortcut to plugin settings. If click-through is enabled, open the settings from AIMP instead.
 
-Developed with reference to NetEase Cloud Music's desktop lyrics, it
-displays synchronized, karaoke-style lyrics in a semi-transparent,
-always-on-top window with per-line colors, gradients, outlines and smooth
-~60 fps panning for long lines.
+## Synchronized lyrics and translations
 
+The plugin reads embedded lyrics, local `.lrc` files, and the AIMP lyrics service. A usable local LRC takes priority over embedded lyrics. Local lookup checks the audio file's basename, then `Artist - Title.lrc`, which also helps with individual tracks in CUE albums.
 
-## What's New in v1.0.2
+- **Enhanced LRC** preserves inline word or character timing tags such as `<00:21.45>`. Enable **Played Highlight** in **Styles** to color the text as it is sung.
+- **Standard LRC** uses the line timing to estimate highlighting progress. Long lines scroll horizontally when they exceed the available width.
+- **Translations** are paired by matching line timestamps. Put the original first and the translation on the next line with the same timestamp, then enable **Show Translation**. For example:
 
-- CUE tracks with empty embedded lyrics now fall back to a local `.lrc`
-  instead of showing blank lyrics.
-- Local `.lrc` lookup tries the audio file name first, then the entry name
-  (`Artist - Title.lrc`), so CUE tracks whose LRC is named after the track
-  title are found too.
-- Usable local `.lrc` lyric files now take priority over embedded lyrics;
-  enhanced LRC word-time tags are hidden until word-level highlighting is
-  implemented.
-- Long-line panning now has seek-aware anchoring and pause/resume freezing to
-  avoid the pause-time backward spring.
-- The right-click menu adds localized player controls. Locked mode passes
-  mouse clicks through the overlay. Change Lock Position on the Window tab
-  to lock or unlock the overlay.
-- AIMP Preferences now offers an optional RGB/opacity window background;
-  lyric-line changes can use a pause-aware, seek-safe crossfade that is
-  enabled by default and can be disabled from Window > Display. The crossfade
-  remains active across delayed or repeated adjacent position reports.
-- Outlines now use single-pass DirectWrite glyph geometry, avoiding opacity
-  accumulation from shifted text copies. The renderer prefers Direct2D 1.3,
-  falls back through 1.1 to 1.0, and can guide Windows 7 users to the required
-  Platform Update without repeatedly prompting after they opt out.
-- Preferences are split into Window, Styles and About tabs to fit AIMP's
-  fixed-size settings page: display/background/behavior settings are under
-  Window, font/colors under Styles, and About explains the context menu,
-  default hotkey and Lock Position setting before the project links.
-- CI/release packaging and English, Chinese and Russian documentation were
-  expanded for the renamed `cirtuslab/aimp_desktop_lyrics` project.
+```lrc
+[00:21.17]愛憎<00:21.45>愛憎渦巻いて
+[00:21.17]爱憎 爱憎 翻涌纠缠
+```
 
-See [CHANGELOG.md](CHANGELOG.md) for the full history.
+The overlay also recognizes UTF-8, GBK, and Shift-JIS lyric files.
 
-## Features
+## Floating and docked display
 
-- Synchronized LRC lyrics: embedded, local `.lrc`, AIMP lyrics service
-  (local `.lrc` files take priority over embedded lyrics)
-- Bilingual lyrics with automatic detection of `GBK`, `UTF-8` and
-  `Shift-JIS` encodings
-- No lyric placeholder (singer - title)
-- Preset color schemes and a custom palette
-- Font / color / opacity / gradient / window-background settings in AIMP
-  Preferences
-- Optional smooth line-change crossfades that freeze while playback is paused
-- Pin, lock, drag and hotkey toggle (`Ctrl+D`)
+In the **Window** tab you can set the background, keep the overlay on top, or lock its position for click-through. The free-floating position is remembered.
 
-## Install
+Enable **Dock to AIMP Main Window** to attach the overlay below the player and match its width. The overlay follows the player's position and visibility, and moves above the player when there is insufficient space below. Docking keeps lyrics enabled and the background visible. **Docked font size** sets the original line's size directly, from 12 to 72 with a default of 30. The translation uses 80% of that size.
 
-Double-click the packaged `.aimppack` to install.
+Dock following targets 60 FPS. When the player's usable width drops below 280 logical pixels, the overlay temporarily returns to its floating position and automatically reattaches when there is enough room. Turning docking off restores the floating position, style settings, and visibility preference.
 
-Alternatively, install it via AIMP: Main Menu -> Options... -> Plugins ->
-Install, select the `.aimppack`, then restart AIMP.
+## Styles, song matching, and effects
 
-## Usage
+- **Styles** controls the font, face, size, and colors. Base text and played text each have their own top and bottom gradient colors, midpoint, outline, and glow settings. Choose separate line-transition and glyph-reveal effects.
+- **Save Current Style As** creates a named preset from the current settings. In **Song Styles**, search for a song and assign a preset. Unmatched songs use the selected default.
+- **Import and export** in **Song Styles** supports standalone JSON styles (`.aimplstyle`) and JSON bundles (`.aimplbundle`) with their effect definitions. A missing font prompts a warning and the style is still imported. A style with missing effects needs those effects installed or included in its bundle.
+- **Custom effects** can be imported on the corresponding display or glyph-reveal row as an `.aimpleffects` file. Effects can define line transitions, per-character coloring, and Lua-drawn particles. Duplicate effect IDs within the same category are skipped on import.
 
-- `Ctrl+D` toggles the lyrics overlay.
-- Right-click the overlay for settings, pin and lock.
+Try the bundled presets in [styles/](styles/), including **黑闪** (black-red flying sparks), **紫星夜** (purple starry night), **落雪** (snowfall), **流光**, and **余烬**. See the [effect package reference](Effects/README.md) and the [Chinese effect authoring guide](aimp通用字幕特效生成规范.md) to create your own.
 
-## Other
+## Credits and license
 
-See [BUILD.md](BUILD.md) for build instructions.
-
-Developer **xigongyan**
-
-Original author **0x114514BB**
-
-Built with DeepSeek V4 Flash and Codex.
+Maintainer **xigongyan**. Original author **0x114514BB**. See [LICENSE](LICENSE) for the MIT license.
