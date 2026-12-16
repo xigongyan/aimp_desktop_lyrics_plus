@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.3]
+
+- Load the song picker on first opening the plugin settings, streamline the section editor, and show saved settings in a table with column headers.
+- Set a custom word reveal or reverse the unplayed and played appearance on a single lyric line. Word reveal scripts can use the new style reversal flag.
+- Save lyric sections in a namespaced custom audio tag and load them when the track plays. Older local marks remain available in the editor for migration.
+- Preserve playback when saving to another track. After saving to an in-use track, reload it paused at the original position.
+- Preserve existing metadata when writing MP3 tags that contain fields requiring ID3v2.4.
+- Add the Quiet Return word reveal to Afterglow Unspent.
+
 ## [v2.0.2]
 
 - Added per-song section markers for line transitions with timestamp editing, preview, and `.aimplsections` import and export.
