@@ -759,9 +759,68 @@ void AimpLyricPlugin::ApplySongStyle(const std::wstring& song, bool force) {
     if (!m_window || (!force && song == m_active_song)) return;
     m_active_song = song;
     const auto* theme = m_song_styles.Resolve(song);
-    const auto timeline = m_song_styles.sections.find(song);
-    m_window->SetSections(timeline == m_song_styles.sections.end() ? LyricSections{} : timeline->second);
+    m_window->SetSections(ReadSongSectionTag(song).value_or(LyricSections{}));
     m_window->SetTheme(theme ? *theme : m_base_theme);
+}
+
+LyricSections AimpLyricPlugin::LoadSongSectionsForEdit(const std::wstring& song) const {
+    if (auto embedded = ReadSongSectionTag(song)) return std::move(*embedded);
+    const auto legacy = m_song_styles.sections.find(song);
+    return legacy == m_song_styles.sections.end() ? LyricSections{} : legacy->second;
+}
+
+SongSectionWriteResult AimpLyricPlugin::SaveSongSections(const std::wstring& song, const LyricSections& sections) {
+    const auto result = WriteSongSectionTag(song, sections);
+    if (result == SongSectionWriteResult::Saved && m_window && m_active_song == song)
+        m_window->SetSections(sections);
+    return result;
+}
+
+bool AimpLyricPlugin::IsSongInUse(const std::wstring& song) const {
+    return m_player && m_player->GetState() != AIMP_PLAYER_STATE_STOPPED && PlayingSong().id == song;
+}
+
+std::optional<SectionSavePlayback> AimpLyricPlugin::StopSongForTagSave(const std::wstring& song) {
+    if (!IsSongInUse(song)) return std::nullopt;
+    SectionSavePlayback playback;
+    playback.song = song;
+    playback.paused = m_player->GetState() == AIMP_PLAYER_STATE_PAUSED;
+    m_player->GetPlaylistItem(playback.item.GetAddressOf());
+    if (FAILED(m_player->GetPosition(&playback.position)) || FAILED(m_player->Stop()))
+        return std::nullopt;
+    return playback;
+}
+
+bool AimpLyricPlugin::RestoreSongAfterTagSave(const SectionSavePlayback& playback, bool pause_after_save) {
+    using Microsoft::WRL::ComPtr;
+    if (!m_player) return false;
+    if (m_player->GetState() != AIMP_PLAYER_STATE_STOPPED) return true;
+    const auto current_song = PlayingSong().id;
+    if (!current_song.empty() && current_song != playback.song) return true;
+
+    ComPtr<IAIMPString> uri;
+    if (!playback.item) {
+        uri.Attach(make_str(m_core, playback.song.c_str()));
+        if (!uri) return false;
+    }
+    const bool pause = pause_after_save || playback.paused;
+    const LongWord flags = pause ? AIMP_SERVICE_PLAYER_FLAGS_PLAY_SUSPENDED : 0;
+    ComPtr<IAIMPServicePlayer2> player;
+    if (FAILED(m_player->QueryInterface(IID_IAIMPServicePlayer2,
+            reinterpret_cast<void**>(player.GetAddressOf()))) && m_core)
+        m_core->QueryInterface(IID_IAIMPServicePlayer2, reinterpret_cast<void**>(player.GetAddressOf()));
+    if (player) {
+        const auto offset = static_cast<float>(playback.position);
+        return SUCCEEDED(playback.item ? player->Play2(playback.item.Get(), offset, flags)
+            : player->Play4(uri.Get(), offset, flags | AIMP_SERVICE_PLAYER_FLAGS_PLAY_WITHOUT_ADDING_TO_PLAYLIST));
+    }
+
+    const auto result = playback.item ? m_player->Play2(playback.item.Get())
+        : m_player->Play4(uri.Get(), AIMP_SERVICE_PLAYER_FLAGS_PLAY_WITHOUT_ADDING_TO_PLAYLIST);
+    if (FAILED(result)) return false;
+    const bool seeked = SUCCEEDED(m_player->SetPosition(playback.position));
+    const bool restored_state = !pause || SUCCEEDED(m_player->Pause());
+    return seeked && restored_state;
 }
 
 int AimpLyricPlugin::CurrentSectionCue(const std::wstring& song, std::wstring* lyric) {
@@ -780,8 +839,7 @@ bool AimpLyricPlugin::PreviewSection(const std::wstring& song, int lyric_ms, con
 
 void AimpLyricPlugin::RestoreSectionPreview(const std::wstring& song) {
     if (!m_window || m_active_song != song) return;
-    const auto saved = m_song_styles.sections.find(song);
-    m_window->SetSections(saved == m_song_styles.sections.end() ? LyricSections{} : saved->second);
+    m_window->SetSections(ReadSongSectionTag(song).value_or(LyricSections{}));
 }
 
 std::wstring AimpLyricPlugin::ActiveStyleName() const {
@@ -815,6 +873,8 @@ std::vector<SongEntry> AimpLyricPlugin::ListSongs() const {
     const auto result = [&] {
         for (const auto& assignment : m_song_styles.assignments)
             if (!songs.count(assignment.first)) add(MakeSongEntry(assignment.first));
+        for (const auto& section : m_song_styles.sections)
+            if (!songs.count(section.first)) add(MakeSongEntry(section.first));
         std::vector<SongEntry> sorted;
         sorted.reserve(songs.size());
         for (auto& entry : songs) sorted.push_back(std::move(entry.second));

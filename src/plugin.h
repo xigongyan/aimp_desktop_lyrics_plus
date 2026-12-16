@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <unknwn.h>
+#include <wrl/client.h>
 
 #include "apiActions.h"
 #include "apiCore.h"
@@ -17,9 +18,16 @@
 #include "apiPlugin.h"
 #include "apiThreading.h"
 
-#include "song_styles.h"
+#include "song_section_tag.h"
 
 class OptionsFrame;
+
+struct SectionSavePlayback {
+    std::wstring song;
+    Microsoft::WRL::ComPtr<IAIMPPlaylistItem> item;
+    double position = 0;
+    bool paused = false;
+};
 
 class AimpLyricPlugin : public IAIMPPlugin,
                         public IAIMPExternalSettingsDialog,
@@ -58,6 +66,11 @@ public:
     bool ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects = nullptr);
     std::vector<SongEntry> ListSongs() const;
     LyricData LoadSectionLyrics(const std::wstring& song);
+    LyricSections LoadSongSectionsForEdit(const std::wstring& song) const;
+    SongSectionWriteResult SaveSongSections(const std::wstring& song, const LyricSections& sections);
+    bool IsSongInUse(const std::wstring& song) const;
+    std::optional<SectionSavePlayback> StopSongForTagSave(const std::wstring& song);
+    bool RestoreSongAfterTagSave(const SectionSavePlayback& playback, bool pause_after_save);
     int CurrentSectionCue(const std::wstring& song, std::wstring* lyric);
     bool PreviewSection(const std::wstring& song, int lyric_ms, const LyricSections& draft);
     void RestoreSectionPreview(const std::wstring& song);

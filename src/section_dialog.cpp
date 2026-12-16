@@ -12,6 +12,7 @@
 namespace {
 enum ControlId { Marks = 100, CueTime, SectionName, Mode, Store = 106, Remove, Preview, Import, Export, LyricList, OpenLrc, Reveal, ReverseStyle };
 using EffectChoices = std::vector<std::pair<std::wstring, std::wstring>>;
+constexpr UINT_PTR kRetryTagSaveTimer = 1;
 
 std::wstring TimeText(int ms) {
     std::wostringstream out;
@@ -36,8 +37,7 @@ public:
     SectionDialog(AimpLyricPlugin& plugin, const LyricsWindow& lyrics, const SongEntry& song,
                   std::function<std::wstring(const wchar_t*, const wchar_t*)> translate)
         : plugin(plugin), song(song), tr(std::move(translate)) {
-        const auto existing = plugin.GetSongStyles().sections.find(song.id);
-        if (existing != plugin.GetSongStyles().sections.end()) draft = existing->second;
+        draft = plugin.LoadSongSectionsForEdit(song.id);
         const auto follow = tr(L"SectionDefaultMode", L"Follow");
         display_choices.emplace_back(L"", follow);
         reveal_choices.emplace_back(L"", follow);
@@ -64,6 +64,10 @@ public:
         auto* self = reinterpret_cast<SectionDialog*>(GetWindowLongPtrW(window, DWLP_USER));
         if (!self) return FALSE;
         if (message == WM_COMMAND) return self->Command(LOWORD(wp), HIWORD(wp));
+        if (message == WM_TIMER && wp == kRetryTagSaveTimer) {
+            self->RetryTagSave();
+            return TRUE;
+        }
         if (message == WM_NOTIFY) {
             const auto* notification = reinterpret_cast<const NMHDR*>(lp);
             if (notification->idFrom == Marks && notification->code == LVN_ITEMCHANGED) {
@@ -87,12 +91,22 @@ public:
     LyricSections draft;
     bool previewed = false;
 
+    void RestorePlayback(bool pause_after_save = false) {
+        if (!saved_playback) return;
+        const auto playback = std::move(*saved_playback);
+        saved_playback.reset();
+        if (!plugin.RestoreSongAfterTagSave(playback, pause_after_save))
+            Notice(L"SectionTagResumeFailed", L"Could not restore the playback position and requested state.");
+    }
+
 private:
     std::function<std::wstring(const wchar_t*, const wchar_t*)> tr;
     HWND dialog = nullptr;
     EffectChoices display_choices, reveal_choices;
     std::vector<LyricLine> lyric_rows;
     std::optional<int> editing;
+    int save_retries = 0;
+    std::optional<SectionSavePlayback> saved_playback;
 
     HWND Add(const wchar_t* cls, const std::wstring& text, DWORD style, int id,
              int x, int y, int w, int h, DWORD extended = 0) {
@@ -238,6 +252,53 @@ private:
                     MB_OK | MB_ICONINFORMATION);
     }
 
+    void FinishTagSave(SongSectionWriteResult result) {
+        if (save_retries > 0) {
+            KillTimer(dialog, kRetryTagSaveTimer);
+            save_retries = 0;
+            EnableWindow(GetDlgItem(dialog, IDOK), TRUE);
+        }
+        RestorePlayback(result == SongSectionWriteResult::Saved);
+        switch (result) {
+        case SongSectionWriteResult::Saved:
+            EndDialog(dialog, IDOK);
+            break;
+        case SongSectionWriteResult::Busy:
+            Notice(L"SectionTagBusy", L"The audio file is still in use. Close it in the player or other app, then try saving again.");
+            break;
+        case SongSectionWriteResult::Unsupported:
+            Notice(L"SectionTagUnsupported", L"Saving sections requires a local MP3, FLAC, M4A, Ogg or Opus file.");
+            break;
+        case SongSectionWriteResult::Failed:
+            Notice(L"SectionTagSaveFailed", L"Could not write or verify the audio tag. Check that the file and folder are writable.");
+            break;
+        }
+    }
+
+    void SaveTag() {
+        const auto result = plugin.SaveSongSections(song.id, draft);
+        if (result != SongSectionWriteResult::Busy || !plugin.IsSongInUse(song.id)) {
+            FinishTagSave(result);
+            return;
+        }
+        const auto prompt = tr(L"SectionTagStopPrompt", L"Stop playback to save, then return to this position paused?");
+        if (MessageBoxW(dialog, prompt.c_str(), tr(L"EditSections", L"Sections").c_str(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
+        saved_playback = plugin.StopSongForTagSave(song.id);
+        if (!saved_playback || !SetTimer(dialog, kRetryTagSaveTimer, 150, nullptr)) {
+            FinishTagSave(SongSectionWriteResult::Busy);
+            return;
+        }
+        save_retries = 10;
+        EnableWindow(GetDlgItem(dialog, IDOK), FALSE);
+    }
+
+    void RetryTagSave() {
+        const auto result = plugin.SaveSongSections(song.id, draft);
+        if (result != SongSectionWriteResult::Busy || save_retries == 1) FinishTagSave(result);
+        else --save_retries;
+    }
+
     std::wstring Text(int id) {
         wchar_t value[121]{};
         GetDlgItemTextW(dialog,id,value,static_cast<int>(std::size(value)));
@@ -367,6 +428,7 @@ private:
     }
 
     INT_PTR Command(int id,int event) {
+        if (save_retries > 0 && id != IDCANCEL) return TRUE;
         if (id==LyricList && event==LBN_SELCHANGE) {
             const auto index=SendDlgItemMessageW(dialog,LyricList,LB_GETCURSEL,0,0);
             if (index>=0 && static_cast<size_t>(index)<lyric_rows.size()) {
@@ -377,7 +439,10 @@ private:
         }
         if (id==OpenLrc) { ChooseLrc(); return TRUE; }
         if (id==IDCANCEL) { EndDialog(dialog,IDCANCEL); return TRUE; }
-        if (id==IDOK) { EndDialog(dialog,IDOK); return TRUE; }
+        if (id==IDOK) {
+            SaveTag();
+            return TRUE;
+        }
         if (id==Store) { StoreMark(); return TRUE; }
         if (id==Remove) {
             if (editing) draft.erase(*editing);
@@ -416,13 +481,6 @@ void EditLyricSections(HWND owner, AimpLyricPlugin& plugin, const LyricsWindow& 
     SectionDialog editor(plugin,lyrics,song,translate);
     const auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&layout.dialog,owner,
                                               SectionDialog::Proc,reinterpret_cast<LPARAM>(&editor));
-    if (result==IDOK) {
-        auto styles=plugin.GetSongStyles();
-        if (editor.draft.empty()) styles.sections.erase(song.id);
-        else styles.sections.insert_or_assign(song.id,std::move(editor.draft));
-        if (plugin.ReplaceSongStyles(std::move(styles))) return;
-        MessageBoxW(owner,translate(L"StyleSaveFailed",L"The style settings could not be saved.").c_str(),
-            translate(L"EditSections",L"Sections").c_str(),MB_OK | MB_ICONERROR);
-    }
-    if (editor.previewed) plugin.RestoreSectionPreview(song.id);
+    if (result!=IDOK && editor.previewed) plugin.RestoreSectionPreview(song.id);
+    editor.RestorePlayback();
 }

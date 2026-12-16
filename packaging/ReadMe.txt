@@ -25,3 +25,7 @@ Issues:  https://github.com/cirtuslab/aimp_desktop_lyrics/issues
 
 Developer: xigongyan
 Original author: 0x114514BB
+
+Audio tag support uses TagLib 2.3.1 under the Mozilla Public License 1.1.
+Source: https://taglib.org/releases/taglib-2.3.1.tar.gz
+See TagLib-LICENSE.txt and utf8cpp-LICENSE.txt.

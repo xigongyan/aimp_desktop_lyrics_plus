@@ -33,6 +33,20 @@ FetchContent_Declare(lyrics_json
 )
 FetchContent_MakeAvailable(lyrics_json)
 FetchContent_MakeAvailable(lyrics_lua)
+FetchContent_Declare(taglib
+    URL https://taglib.org/releases/taglib-2.3.1.tar.gz
+    URL_HASH SHA256=a19d90e6fd41d09a0281ec0fe762d51491d7a6ccffc923c4f7868c5e647ca230
+)
+function(add_audio_tag_library)
+    set(BUILD_TESTING OFF)
+    set(BUILD_BINDINGS OFF)
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_MakeAvailable(taglib)
+endfunction()
+add_audio_tag_library()
+FetchContent_GetProperties(taglib)
+configure_file("${taglib_SOURCE_DIR}/COPYING.MPL" generated/TagLib-LICENSE.txt COPYONLY)
+configure_file("${taglib_SOURCE_DIR}/3rdparty/utfcpp/LICENSE" generated/utf8cpp-LICENSE.txt COPYONLY)
 file(GLOB AIMP_LUA_SOURCES "${lyrics_lua_SOURCE_DIR}/src/*.c")
 list(FILTER AIMP_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|ltests|lbaselib|lcorolib|ldblib|liolib|lmathlib|loadlib|loslib|lstrlib|ltablib|lutf8lib|linit)\\.c$")
 
@@ -67,6 +81,8 @@ add_library(aimp_desktop_lyrics_plus SHARED
     src/plugin.h
     src/song_styles.cpp
     src/song_styles.h
+    src/song_section_tag.cpp
+    src/song_section_tag.h
     src/options_frame.cpp
     src/options_frame.h
     src/section_dialog.cpp
@@ -77,7 +93,14 @@ target_link_libraries(aimp_desktop_lyrics_plus
     lyrics_provider
     comctl32
     comdlg32
+    ole32
+    tag
 )
+target_include_directories(aimp_desktop_lyrics_plus PRIVATE
+    "${taglib_SOURCE_DIR}/taglib" "${taglib_SOURCE_DIR}/taglib/toolkit"
+    "${taglib_SOURCE_DIR}/taglib/mpeg" "${taglib_SOURCE_DIR}/taglib/mpeg/id3v2"
+    "${taglib_SOURCE_DIR}/taglib/mpeg/id3v2/frames"
+    "${taglib_BINARY_DIR}" "${taglib_BINARY_DIR}/taglib")
 # Install: install the packaged .aimppack via AIMP (Options... -> Plugins -> Install)
 
 # --- Standalone test executable ---
