@@ -97,5 +97,9 @@ int main() {
         conflicts != std::vector<std::wstring>{L"example.slow"} ||
         batch_registry.Display(L"example.slow").duration_ms != 420 ||
         batch_registry.Reveal(L"example.batch").info.id != L"example.batch") return 23;
+    const auto reverse_script = L"ellipse(1,1,0,style_reversed and -3 or 3,1,1)";
+    if (!RunEffectDrawScript(reverse_script, {}, commands) || commands.front().coordinates[1] != 3 ||
+        !RunEffectDrawScript(reverse_script, {0.5f, 20.0f, 20.0f, 0, true}, commands) ||
+        commands.front().coordinates[1] != -3) return 24;
     std::cout << "Built-in effects, legacy IDs, plugin round trip and validation passed.\n";
 }

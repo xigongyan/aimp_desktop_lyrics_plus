@@ -96,6 +96,7 @@ int Execute(lua_State* state) {
     lua_pushnumber(state, frame.width); lua_setglobal(state, "width");
     lua_pushnumber(state, frame.height); lua_setglobal(state, "height");
     lua_pushinteger(state, frame.seed); lua_setglobal(state, "seed");
+    lua_pushboolean(state, frame.style_reversed); lua_setglobal(state, "style_reversed");
     lua_pushcfunction(state, Sine); lua_setglobal(state, "sin");
     lua_pushcfunction(state, Cosine); lua_setglobal(state, "cos");
     const char* names[] = {"ellipse", "ring", "line", "polygon"};

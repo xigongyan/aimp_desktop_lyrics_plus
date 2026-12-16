@@ -85,6 +85,8 @@ enum class LyricRenderBackend {
 struct LyricSection {
     std::wstring label;
     std::wstring display_effect;
+    std::wstring reveal_effect;
+    bool reverse_style = false;
 };
 using LyricSections = std::map<int, LyricSection>;
 const LyricSection* FindLyricSection(const LyricSections& sections, int lyric_ms);

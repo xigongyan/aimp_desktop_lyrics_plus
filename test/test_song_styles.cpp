@@ -35,6 +35,16 @@ int main() {
     if (!ExportLyricSections(section_file.c_str(), timeline) || !ImportLyricSections(section_file.c_str(), shared) ||
         shared.size() != timeline.size() || shared.at(72100).label != L"Chorus") return 25;
     std::filesystem::remove(section_file);
+    auto with_line_options = styles;
+    auto& marked = with_line_options.sections.at(first_song);
+    marked.emplace(85000, LyricSection{L"One line", L"", L"soft-edge", true});
+    SongStyles line_options;
+    if (!line_options.Decode(with_line_options.Encode()) || line_options.Encode() != with_line_options.Encode() ||
+        FindLyricSection(marked, 85000) != &marked.at(72100) ||
+        FindLyricSection(marked, 108000) != &marked.at(108000)) return 28;
+    if (!ExportLyricSections(section_file.c_str(), marked) || !ImportLyricSections(section_file.c_str(), shared) ||
+        !shared.at(85000).reverse_style || shared.at(85000).reveal_effect != L"soft-edge") return 29;
+    std::filesystem::remove(section_file);
     const auto* exact = restored.Resolve(SongId(L"e:\\music\\FIRST.FLAC"));
     const auto* other = restored.Resolve(second_song);
     if (!exact || exact->glyph_reveal != L"ink-spread" ||

@@ -655,13 +655,12 @@ void OptionsFrame::DeleteEffect(EffectKind kind) {
         referenced_by += L"\n" + Tr(L"GlobalStyle", L"Global style");
     for (const auto& [name, theme] : m_plugin->GetSongStyles().themes)
         if (references(theme)) referenced_by += L"\n" + name;
-    if (display) {
-        for (const auto& [song, timeline] : m_plugin->GetSongStyles().sections) {
-            if (std::any_of(timeline.begin(), timeline.end(),
-                    [&](const auto& mark) { return mark.second.display_effect == id; })) {
-                referenced_by += L"\n" + Tr(L"EffectUsedBySections", L"Song section markers");
-                break;
-            }
+    for (const auto& [song, timeline] : m_plugin->GetSongStyles().sections) {
+        if (std::any_of(timeline.begin(), timeline.end(), [&](const auto& mark) {
+                return (display ? mark.second.display_effect : mark.second.reveal_effect) == id;
+            })) {
+            referenced_by += L"\n" + Tr(L"EffectUsedBySections", L"Song section markers");
+            break;
         }
     }
     if (!referenced_by.empty()) {
@@ -1428,6 +1427,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         }
     };
     IAIMPUIWinControl* profile_row = nullptr;
+    constexpr int song_action_width = 82;
     if (add_row(m_tab_song_styles, L"saved_song_styles", 28, 8, &profile_row, 442)) {
         add_song_control(profile_row, SavedLabel, IID_IAIMPUILabel, 98, false);
         add_song_control(profile_row, SavedStyle, IID_IAIMPUIComboBox, 245, true);
@@ -1448,7 +1448,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (add_row(m_tab_song_styles, L"song_search", 28, 8, &profile_row, 442)) {
         add_song_control(profile_row, SearchSongLabel, IID_IAIMPUILabel, 98, false);
         add_song_control(profile_row, SearchSong, IID_IAIMPUIComboBox, 245, true);
-        add_song_control(profile_row, RefreshSongs, IID_IAIMPUIButton, 74, true);
+        add_song_control(profile_row, RefreshSongs, IID_IAIMPUIButton, song_action_width, true);
         if (auto* combo = m_song_style_controls[SearchSong]) {
             combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_EDIT);
             combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_AUTOCOMPLETE, 0);
@@ -1458,7 +1458,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (add_row(m_tab_song_styles, L"song_assignment", 28, 4, &profile_row, 442)) {
         add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 98, false);
         add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 245, true);
-        add_song_control(profile_row, EditSections, IID_IAIMPUIButton, 82, true);
+        add_song_control(profile_row, EditSections, IID_IAIMPUIButton, song_action_width, true);
         profile_row->Release();
     }
 
@@ -1891,6 +1891,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
 
     ApplyLocalization();
     InitControls();
+    SearchSongs(true);
 
     return ((IAIMPUIWinControl*)m_form)->GetHandle();
 }

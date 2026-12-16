@@ -181,13 +181,14 @@ public:
                           ID2D1LinearGradientBrush* highlight_gradient,
                           const GlyphGlow& base_glow, const GlyphGlow& played_glow,
                           D2D1_COLOR_F played_outline, const RevealEffect& reveal_style, float glyph_duration,
-                          unsigned& draw_script_budget)
+                          unsigned& draw_script_budget, bool reverse_style)
         : m_factory(factory), m_target(target), m_outline(outline),
           m_fill(fill), m_stroke_width(stroke_width), m_stroke_style(stroke_style),
           m_highlight(highlight), m_played(played), m_fill_gradient(fill_gradient),
           m_highlight_gradient(highlight_gradient), m_base_glow(base_glow), m_played_glow(played_glow),
           m_played_outline(played_outline), m_reveal_style(reveal_style), m_glyph_duration(glyph_duration),
           m_draw_script_budget(draw_script_budget),
+          m_style_reversed(reverse_style && highlight),
           m_unplayed_outline(outline->GetColor()) {}
 
     HRESULT WINAPI QueryInterface(REFIID riid, void** object) override {
@@ -317,6 +318,7 @@ private:
     }
 
     void DrawPalette(ID2D1Geometry* geometry, bool played) {
+        if (m_style_reversed) played = !played;
         ID2D1Brush* fill = played ? m_highlight : m_fill;
         const auto& glow = played ? m_played_glow : m_base_glow;
         if (glow.radius > 0.0f) {
@@ -450,7 +452,7 @@ private:
             const float scale = m_stroke_width * 0.5f;
             DrawEffectScript(m_factory, m_target, m_outline, m_reveal_style.draw_script,
                 bounds, {fraction, (bounds.right - bounds.left) / scale,
-                         (bounds.bottom - bounds.top) / scale, glyph}, scale, m_draw_script_budget);
+                         (bounds.bottom - bounds.top) / scale, glyph, m_style_reversed}, scale, m_draw_script_budget);
             if (!m_reveal_style.embers) return;
             const auto& effect = *m_reveal_style.embers;
             const float duration = std::min(m_glyph_duration, effect.lifetime_ms * 1.24f);
@@ -579,6 +581,7 @@ private:
     const RevealEffect& m_reveal_style;
     float m_glyph_duration;
     unsigned& m_draw_script_budget;
+    bool m_style_reversed;
     uint32_t m_glyph_ordinal = 0;
     D2D1_COLOR_F m_unplayed_outline;
     Microsoft::WRL::ComPtr<ID2D1Layer> m_reveal_layer;
@@ -682,7 +685,7 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
                            const std::vector<LyricWord>* words, int64_t elapsed_ms,
                            float line_duration, D2D1_COLOR_F played_outline,
                            const GlyphGlow& base_glow, const GlyphGlow& played_glow,
-                           const RevealEffect& reveal_style, unsigned& draw_script_budget) {
+                           const RevealEffect& reveal_style, unsigned& draw_script_budget, bool reverse_style = false) {
     if (!dwrite || !d2d || !target || !format || text.empty()) return S_OK;
     const FLOAT width = (std::max)(0.0f, rect.right - rect.left);
     const FLOAT height = (std::max)(0.0f, rect.bottom - rect.top);
@@ -699,7 +702,7 @@ HRESULT DrawTextAsGeometry(IDWriteFactory* dwrite, ID2D1Factory* d2d,
                                        highlight, spans, fill_gradient, highlight_gradient,
                                        base_glow, played_glow, played_outline, reveal_style,
                                        std::max(1.0f, line_duration / static_cast<float>(text.size())),
-                                       draw_script_budget);
+                                       draw_script_budget, reverse_style);
         hr = layout->Draw(nullptr, &renderer, rect.left, rect.top);
         layout->Release();
     }
@@ -1083,8 +1086,13 @@ int LyricsWindow::DisplayTime() const {
 }
 
 const LyricSection* FindLyricSection(const LyricSections& sections, int lyric_ms) {
-    const auto after = sections.upper_bound(lyric_ms);
-    return after == sections.begin() ? nullptr : &std::prev(after)->second;
+    auto after = sections.upper_bound(lyric_ms);
+    while (after != sections.begin()) {
+        const auto& section = (--after)->second;
+        if (!section.display_effect.empty() || (section.reveal_effect.empty() && !section.reverse_style))
+            return &section;
+    }
+    return nullptr;
 }
 
 void LyricsWindow::SelectDisplayEffect(int lyric_ms) {
@@ -1762,9 +1770,8 @@ void LyricsWindow::Render() {
     unsigned draw_script_budget = 12;
     auto draw_outlined = [&](const std::wstring& text, IDWriteTextFormat* fmt,
                              const D2D1_RECT_F& rc, float opacity,
-                             const std::vector<LyricWord>* words = nullptr,
-                             int64_t elapsed_ms = 0, float line_duration = 1.0f,
-                             float bloom = 0.0f) {
+                             const std::vector<LyricWord>* words, int64_t elapsed_ms,
+                             float line_duration, float bloom, const RevealEffect& reveal, bool reverse_style) {
         const bool show_progress = m_theme.highlight_enabled && words && m_lyrics.timed_lines > 0;
         m_fill_brush->SetColor(m_theme.text_current);
         ID2D1Brush* fill = m_grad_cur ? static_cast<ID2D1Brush*>(m_grad_cur) : m_fill_brush;
@@ -1791,7 +1798,7 @@ void LyricsWindow::Render() {
                            highlight, m_grad_cur, highlight_gradient, words,
                            elapsed_ms, line_duration, m_theme.outline_next,
                            render_glow(m_theme.base_glow), render_glow(m_theme.played_glow),
-                           m_reveal_effect, draw_script_budget);
+                           reveal, draw_script_budget, reverse_style);
     };
 
     struct Placement {
@@ -1836,6 +1843,14 @@ void LyricsWindow::Render() {
         const int cur = active_line;
         const bool is_live_block = cur == m_current_line;
         const auto& active = m_lyrics.lines[cur];
+        const auto mark = active.has_timestamp ? m_sections.find(active.time_ms) : m_sections.end();
+        const bool reverse_style = mark != m_sections.end() && mark->second.reverse_style;
+        std::optional<RevealEffect> override_reveal;
+        if (mark != m_sections.end() && !mark->second.reveal_effect.empty()) {
+            auto effect = m_effects.Reveal(mark->second.reveal_effect);
+            if (effect.info.id == mark->second.reveal_effect) override_reveal = std::move(effect);
+        }
+        const auto& reveal = override_reveal ? *override_reveal : m_reveal_effect;
         const int64_t elapsed_ms = static_cast<int64_t>(m_anim_ms) +
                                    m_lyrics.offset_ms - active.time_ms;
         const float pan_w_cur = is_live_block
@@ -1888,7 +1903,7 @@ void LyricsWindow::Render() {
             rc.left += ox_cur;
             rc.right += ox_cur;
             draw_outlined(line.text, m_fmt_current, rc, opacity,
-                          live ? &line.words : nullptr, elapsed_ms, raw_duration, placement.bloom);
+                          live ? &line.words : nullptr, elapsed_ms, raw_duration, placement.bloom, reveal, reverse_style);
             if (placement.emit_embers) draw_embers(rc, pan_w_cur, cur);
             y += lh_cur;
 
@@ -1899,7 +1914,7 @@ void LyricsWindow::Render() {
                 trc.right += ox_norm;
                 draw_outlined(line.translation, m_fmt_normal, trc, opacity,
                               live ? &line.translation_words : nullptr, elapsed_ms, raw_duration,
-                              placement.bloom);
+                              placement.bloom, reveal, reverse_style);
             }
         } else {
             const float line_h = RowHeight(m_fmt_current);
@@ -1907,7 +1922,7 @@ void LyricsWindow::Render() {
             const float ox = pan_offset(pan_w_cur);
             const D2D1_RECT_F rc = {left + ox, y, right + ox, y + line_h};
             draw_outlined(active.text, m_fmt_current, rc, opacity,
-                          live ? &active.words : nullptr, elapsed_ms, raw_duration, placement.bloom);
+                          live ? &active.words : nullptr, elapsed_ms, raw_duration, placement.bloom, reveal, reverse_style);
             if (placement.emit_embers) draw_embers(rc, pan_w_cur, cur);
         }
         target->SetTransform(previous_transform);

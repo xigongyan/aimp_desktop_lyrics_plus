@@ -20,6 +20,7 @@ struct EffectDrawFrame {
     float width = 0;
     float height = 0;
     uint32_t seed = 0;
+    bool style_reversed = false;
 };
 
 bool RunEffectDrawScript(const std::wstring& source, const EffectDrawFrame& frame,

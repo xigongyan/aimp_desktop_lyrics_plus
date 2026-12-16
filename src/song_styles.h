@@ -24,6 +24,8 @@ struct SongStyles {
 };
 
 inline constexpr size_t kMaxLyricSections = 512;
+std::wstring EncodeLyricSections(const LyricSections& sections);
+bool DecodeLyricSections(const std::wstring& text, LyricSections& sections);
 bool ExportLyricSections(const wchar_t* path, const LyricSections& sections);
 bool ImportLyricSections(const wchar_t* path, LyricSections& sections);
 
