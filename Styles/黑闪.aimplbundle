@@ -7,8 +7,8 @@
     "font_face": "",
     "font_weight": 700,
     "font_style": 2,
-    "display_effect": "blackflash.line-impact.v5",
-    "reveal_effect": "blackflash.spark-impact.v5",
+    "display_effect": "blackflash.rework.impact-crack-v2",
+    "reveal_effect": "blackflash.rework.core-discharge-v2",
     "highlight_enabled": true,
     "glow_enabled": true,
     "background_enabled": false,
@@ -91,7 +91,7 @@
       "color": null
     },
     "played_glow": {
-      "radius": 5,
+      "radius": 3,
       "color": [
         1,
         0.090196,
@@ -103,28 +103,28 @@
   "effects": [
     {
       "kind": "display",
-      "id": "blackflash.line-impact.v5",
+      "id": "blackflash.rework.impact-crack-v2",
       "name": "黑闪 · 断势余雷",
       "translation_key": "-",
       "duration_ms": 145,
       "layout": "single",
       "easing": "linear",
-      "out_x": 16,
+      "out_x": 7,
       "out_y": 0,
-      "out_scale": 0.96,
-      "in_x": 12,
+      "out_scale": 0.99,
+      "in_x": 3,
       "in_y": 0,
-      "in_scale": 1.02,
+      "in_scale": 1,
       "out_bloom": 0,
       "in_bloom": 0,
       "slot": 0.46,
       "preview_scale": 0.86,
       "preview_opacity": 0.65,
-      "lua_draw": "local function random(i) return (sin((seed % 4093) * 0.171 + i * 12.9898) * 43758.5453) % 1 end local halfWidth = width * 0.5; if halfWidth > 900 then halfWidth = 900 end local cluster = halfWidth * 0.76; if cluster > 68 then cluster = 68 end local spreadY = height < 86 and height or 86 for i = 1, 18 do local u = (t - random(i + 27) * 0.14) / (0.69 + random(i + 45) * 0.14) if u > 0 and u < 1 then local side = i % 2 == 0 and 1 or -1 local band = ((i - 1) - (i - 1) % 2) / 2 local angle = (4 + random(i + 63) * 8) * 0.01745329252 local distance = (72 + random(i + 81) * 62) * u * (2 - u) local x = -halfWidth + cluster * (0.24 + (band + random(i + 99)) * 0.068) - distance * cos(angle) local y = side * (spreadY * (0.12 + random(i + 117) * 0.43) + distance * sin(angle)) local length = (12 + random(i + 135) * 14) * (1 - 0.42 * u); if length > halfWidth * 0.50 then length = halfWidth * 0.50 end local alpha = (1 - u * u) * (1 - u * u) * 0.85 local xs, ys = {}, {} for j = 1, 6 do local s = (j - 1) / 5 xs[j] = x + (s - 0.5) * length local kick = (j > 1 and j < 6) and ((j % 2 == 0 and -1 or 1) * (0.45 + random(i * 11 + j))) or 0 ys[j] = y + (0.5 - s) * length * side * sin(angle) + kick * length * 0.095 end for j = 1, 5 do local taper = (j == 1 or j == 5) and 0.68 or 1 line(0xFF170C, alpha, xs[j], ys[j], xs[j+1], ys[j+1], 1.85 * taper) line(0x090609, alpha, xs[j], ys[j], xs[j+1], ys[j+1], 0.74 * taper) end end end"
+      "lua_draw": "local function rnd(i) return (sin((seed%4093)*.171+i*12.9898)*43758.5453)%1 end local function edge(x,y,xx,yy,a,weight) line(0xFF170C,a*.94,x,y,xx,yy,weight) line(0x090609,a,x,y,xx,yy,weight*.70) end local function bolt(x,y,angle,len,n,weight,alpha,jitter,tag) local ca=cos(angle);local sa=sin(angle) local px=x;local py=y for k=1,n do local along=len*k/n local side=1; if k%2==0 then side=-1 end local bend=0 if k<n then bend=side*jitter*(.35+.65*rnd(tag+k)) end local xx=x+along*ca-bend*sa local yy=y+along*sa+bend*ca local taper=1-.46*(k-1)/(n-1) edge(px,py,xx,yy,alpha,weight*taper) px=xx;py=yy end end local function crack(x,y,angle,len,weight,alpha,tag) bolt(x,y,angle,len,5,weight,alpha,len*.15,tag) local ca=cos(angle);local sa=sin(angle) for j=1,2 do local side=1; if j==2 then side=-1 end local k=j+1 local bendSide=1; if k%2==0 then bendSide=-1 end local along=len*k/5 local bend=bendSide*len*.15*(.35+.65*rnd(tag+k)) local ax=x+along*ca-bend*sa local ay=y+along*sa+bend*ca local ba=angle+side*(.48+.36*rnd(tag+j+9)) local bl=len*(.32+.17*rnd(tag+j+13)) bolt(ax,ay,ba,bl,3,weight*.65,alpha*.84,bl*.16,tag+j*17) end end if t>=.84 then return end local w=width;if w>900 then w=900 end;if w<36 then w=36 end local h=height;if h>86 then h=86 end;if h<24 then h=24 end local u=t/.84 local grow=.22+.78*u*(2-u) if t<.05 then grow=grow*t/.05 end local a=(1-u)*(1-u*.38) local cx=(rnd(91)-.5)*w*.24 local cy=-h*.24 local cap=w*.325 if cap>59.8 then cap=59.8 end;if cap<15.6 then cap=15.6 end for i=1,4 do local angle=-3.24+(i-1)*1.02+(rnd(i*17)-.5)*.30 local len=cap*(.64+.36*rnd(i*17+1))*grow crack(cx,cy,angle,len,3.18+.66*rnd(i*17+2),a*(.83+.17*rnd(i*17+3)),i*101) end local low=-cx*.8 for i=1,4 do local angle=.22+(i-1)*.85 local len=(6+8*rnd(i*13+7))*grow if len>cap then len=cap end bolt(low,h*.36,angle,len,3,1.55,a*.56,len*.12,800+i*31) end"
     },
     {
       "kind": "reveal",
-      "id": "blackflash.spark-impact.v5",
+      "id": "blackflash.rework.core-discharge-v2",
       "name": "黑闪 · 破斩飞电",
       "translation_key": "-",
       "mask": "linear",
@@ -135,7 +135,7 @@
       "radius": 0.975,
       "solid": 0.74,
       "progress_script": "t 3.2 * 1 min",
-      "lua_draw": "if t <= 0 or t >= 0.73 then return end local function random(i) return (sin((seed % 4093) * 0.117 + i * 12.9898) * 43758.5453) % 1 end for i = 1, 8 do local u = (t - random(i * 7) * 0.09) / (0.43 + random(i * 7 + 1) * 0.20) if u > 0 and u < 1 then local side = i % 2 == 0 and 1 or -1 local travel = u * (2 - u) local radians = (4 + random(i * 7 + 2) * 8) * 0.01745329251994 local distance = width * (0.48 + random(i * 7 + 3) * 0.64 + 0.50 + random(i + 89) * 0.50) * travel local band = (i - 1 - (i - 1) % 2) / 2 local startX = width * (0.53 + random(i + 71) * 0.14) local startY = height * (0.045 + (band + 0.15 + random(i * 7 + 7) * 0.70) * 0.078) local x = startX - distance * cos(radians) local y = side * (startY + distance * sin(radians)) local angle = -side * radians local length = (8 + random(i * 7 + 4) * 7) * (1 - 0.48 * u) local amplitude = length * (0.075 + random(i * 7 + 5) * 0.045) local ca, sa = cos(angle), sin(angle) local opacity = (1 - u * u) * (1 - u * u) local xs, ys = {}, {} for j = 1, 6 do local along = ((j - 1) / 5 - 0.5) * length local bend = 0 if j > 1 and j < 6 then along = along + (random(i * 29 + j) - 0.5) * length * 0.11 bend = (j % 2 == 0 and 1 or -1) * amplitude * (0.48 + random(i * 29 + j + 100)) end xs[j], ys[j] = x + along * ca - bend * sa, y + along * sa + bend * ca end local function stroke(color, alpha, weight) for j = 1, 5 do local taper = (j == 1 or j == 5) and 0.63 or 1 line(color, alpha, xs[j], ys[j], xs[j+1], ys[j+1], weight * taper) end end stroke(0xFF170C, opacity * 0.92, 1.55) stroke(0x090609, opacity, 0.62) end end"
+      "lua_draw": "local function rnd(i) return (sin((seed%4093)*.171+i*12.9898)*43758.5453)%1 end local function edge(x,y,xx,yy,a,weight) line(0xFF170C,a*.94,x,y,xx,yy,weight) line(0x090609,a,x,y,xx,yy,weight*.70) end local function bolt(x,y,angle,len,n,weight,alpha,jitter,tag) local ca=cos(angle);local sa=sin(angle) local px=x;local py=y for k=1,n do local along=len*k/n local side=1; if k%2==0 then side=-1 end local bend=0 if k<n then bend=side*jitter*(.35+.65*rnd(tag+k)) end local xx=x+along*ca-bend*sa local yy=y+along*sa+bend*ca local taper=1-.46*(k-1)/(n-1) edge(px,py,xx,yy,alpha,weight*taper) px=xx;py=yy end end local function crack(x,y,angle,len,weight,alpha,tag) bolt(x,y,angle,len,5,weight,alpha,len*.15,tag) local ca=cos(angle);local sa=sin(angle) for j=1,2 do local side=1; if j==2 then side=-1 end local k=j+1 local bendSide=1; if k%2==0 then bendSide=-1 end local along=len*k/5 local bend=bendSide*len*.15*(.35+.65*rnd(tag+k)) local ax=x+along*ca-bend*sa local ay=y+along*sa+bend*ca local ba=angle+side*(.48+.36*rnd(tag+j+9)) local bl=len*(.32+.17*rnd(tag+j+13)) bolt(ax,ay,ba,bl,3,weight*.65,alpha*.84,bl*.16,tag+j*17) end end if t>=.66 then return end local w=width;if w>120 then w=120 end;if w<12 then w=12 end local h=height;if h>100 then h=100 end;if h<12 then h=12 end local u=t/.66 local grow=.25+.75*u*(2-u) if t<.04 then grow=grow*t/.04 end local a=(1-u)*(1-u*.32) local side=1;if seed%2==0 then side=-1 end local x=side*w*.26;local y=-h*.24 local cap=w*.754;if cap>31.2 then cap=31.2 end;if cap<11.7 then cap=11.7 end for i=1,3 do local angle=-3.04+(i-1)*1.43+(rnd(i*23)-.5)*.32 local len=cap*(.64+.36*rnd(i*23+1))*grow crack(x,y,angle,len,2.58+.48*rnd(i*23+2),a*(.84+.16*rnd(i*23+3)),i*89) end local ax=-side*w*.22;local ay=h*.33 for i=1,2 do local angle=.5+(i-1)*2.12 local len=(4+5*rnd(i*11+4))*grow bolt(ax,ay,angle,len,3,1.45,a*.55,len*.14,410+i*17) end"
     }
   ]
 }

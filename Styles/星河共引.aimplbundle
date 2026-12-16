@@ -1,0 +1,150 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "星河共引",
+    "font": "Source Han Serif SC",
+    "font_face": "SemiBold",
+    "font_weight": 600,
+    "font_style": 0,
+    "display_effect": "wanling.xinghe.orbital-convergence-v1",
+    "reveal_effect": "wanling.xinghe.stellar-birth-echo-v131",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 65,
+    "played_gradient_midpoint": 62,
+    "font_size_current": 43.2000008,
+    "font_size_normal": 36,
+    "line_spacing": 1.60000002,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.9568627450980393,
+        0.9607843137254902,
+        1.0,
+        1
+      ],
+      "base_bottom": [
+        0.5725490196078431,
+        0.5764705882352941,
+        0.9019607843137255,
+        1
+      ],
+      "base_outline": [
+        0.23137254901960785,
+        0.2627450980392157,
+        0.47058823529411764,
+        0.34
+      ],
+      "played_top": [
+        1.0,
+        0.9921568627450981,
+        0.9568627450980393,
+        1
+      ],
+      "played_bottom": [
+        0.8941176470588236,
+        0.7725490196078432,
+        0.5450980392156862,
+        1
+      ],
+      "played_outline": [
+        0.43137254901960786,
+        0.33725490196078434,
+        0.2,
+        0.48
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0.449999988
+      ],
+      "custom_base_top": [
+        0.9568627450980393,
+        0.9607843137254902,
+        1.0,
+        1
+      ],
+      "custom_base_bottom": [
+        0.5725490196078431,
+        0.5764705882352941,
+        0.9019607843137255,
+        1
+      ],
+      "custom_played_top": [
+        1.0,
+        0.9921568627450981,
+        0.9568627450980393,
+        1
+      ],
+      "custom_played_bottom": [
+        0.8941176470588236,
+        0.7725490196078432,
+        0.5450980392156862,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 3,
+      "color": [
+        0.7019607843137254,
+        0.7372549019607844,
+        1.0,
+        0.78
+      ]
+    },
+    "played_glow": {
+      "radius": 3,
+      "color": [
+        1.0,
+        0.8980392156862745,
+        0.6823529411764706,
+        0.78
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "wanling.xinghe.orbital-convergence-v1",
+      "name": "星河共引 · 万象循轨",
+      "translation_key": "-",
+      "duration_ms": 420,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 0,
+      "out_scale": 0.96,
+      "in_x": 0,
+      "in_y": 0,
+      "in_scale": 1,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.460000008,
+      "preview_scale": 0.860000014,
+      "preview_opacity": 0.649999976,
+      "lua_draw": "local function rnd(n) return 0.5+0.5*sin(seed*12.9898+n*78.233) end local function star(x,y,r,rot,col,a) local c=cos(rot); local s=sin(rot) local function pt(px,py) return x+px*c-py*s,y+px*s+py*c end local x1,y1=pt(0,-r); local x2,y2=pt(r*.14,-r*.14) local x3,y3=pt(r*.72,0); local x4,y4=pt(r*.14,r*.14) local x5,y5=pt(0,r); local x6,y6=pt(-r*.14,r*.14) local x7,y7=pt(-r*.72,0); local x8,y8=pt(-r*.14,-r*.14) polygon(col,a,x1,y1,x2,y2,x3,y3,x4,y4,x5,y5,x6,y6,x7,y7,x8,y8) end local w=width; if w>900 then w=900 end; if w<40 then w=40 end local h=height; if h>300 then h=300 end; if h<24 then h=24 end local p=t; local q=p*p*(3-2*p) local fade=1 if p<0.08 then fade=p/0.08 elseif p>0.68 then fade=(1-p)/0.32 end local cy=-h*.43 local rbase=w*.42; if rbase<19 then rbase=19 end local rx=rbase*(1-q)+10*q local ybase=h*.10; if ybase>9 then ybase=9 end local ry=ybase*(1-q)+3.2*q local function point(theta,side) return rx*cos(theta),cy+ry*sin(theta)+side*ry*.64*cos(theta) end local function orbit(side,col) local start=0.35+side*.55+p*1.35 local x,y=point(start,side) for j=1,14 do local a=start+j*.35; local xx,yy=point(a,side) line(col,fade*(0.34+0.12*sin(a)),x,y,xx,yy,0.58) x=xx;y=yy end end orbit(1,0xE7C47D); orbit(-1,0xA9B5F1) local n=10; if w<160 then n=6 elseif w<300 then n=8 end for i=1,n do local side=1; if i%2==0 then side=-1 end local a=rnd(i*5+1);local b=rnd(i*5+2) local theta=(i-1)*6.2831853/n+a*.34+side*(p*1.9) local x,y=point(theta,side) local tx,ty=point(theta-side*.13,side) local col=0xFFE6AE; if side==-1 then col=0xD5DFFF end line(col,fade*.32,tx,ty,x,y,0.7) star(x,y,2.0+b*1.9,side*.14+q*.25,col,fade*(.72+.26*a)) end if p>0.40 then local u=(p-.40)/.60 local glow=sin(u*3.14159265)*fade local r=5.2+2.0*u for k=1,2 do local rr=r+k*2.2 local x=rr;local y=cy for j=1,12 do local angle=j*.5235987756 local xx=rr*cos(angle);local yy=cy+rr*.56*sin(angle) line(k==1 and 0xFFE2A1 or 0xDAB16D,glow*(k==1 and .75 or .45),x,y,xx,yy,.68) x=xx;y=yy end end star(0,cy,r*1.15,0,0xE5B96A,glow*.90) star(0,cy,r*.82,0,0xFFF9E8,glow) ellipse(0xFFFFFF,glow*.8,0,cy,.84,.84) end"
+    },
+    {
+      "kind": "reveal",
+      "id": "wanling.xinghe.stellar-birth-echo-v131",
+      "name": "星河共引 · 星核初诞",
+      "translation_key": "-",
+      "mask": "fade",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.12,
+      "accent": 0,
+      "radius": 0.975000024,
+      "solid": 0.74000001,
+      "lua_draw": "local function rnd(n) return 0.5+0.5*sin(seed*12.9898+n*78.233) end local function star(x,y,r,rot,col,a) local c=cos(rot); local s=sin(rot) local function pt(px,py) return x+px*c-py*s,y+px*s+py*c end local x1,y1=pt(0,-r); local x2,y2=pt(r*.14,-r*.14) local x3,y3=pt(r*.72,0); local x4,y4=pt(r*.14,r*.14) local x5,y5=pt(0,r); local x6,y6=pt(-r*.14,r*.14) local x7,y7=pt(-r*.72,0); local x8,y8=pt(-r*.14,-r*.14) polygon(col,a,x1,y1,x2,y2,x3,y3,x4,y4,x5,y5,x6,y6,x7,y7,x8,y8) end local w=width; if w>120 then w=120 end; if w<12 then w=12 end local h=height; if h>140 then h=140 end; if h<12 then h=12 end local p=t local fade=1-p if p<.10 then fade=.65+.35*p/.10 end local side=1; if seed%2==0 then side=-1 end local x=side*(w*.27+1+p*2.8) local y=-h*.43-p*4 local a=rnd(1); local r=(3.6+.6*a)*(1+.24*sin(p*3.14159265)) local rot=side*.08+p*.22 local rx=r*1.65; local ry=r*.45 local begin=side*p*1.2-.5 local xx=x+rx*cos(begin); local yy=y+ry*sin(begin) for j=1,7 do local angle=begin+j*.54 local ex=x+rx*cos(angle); local ey=y+ry*sin(angle) line(0xE9C682,fade*.56,xx,yy,ex,ey,.62) xx=ex;yy=ey end star(x,y,r,rot,0xDAB16D,fade*.90) star(x,y,r*.69,rot,0xFFF9E7,fade*.98) ellipse(0xFFFFFF,fade*.68,x,y,.64,.64) for i=1,2 do local theta=begin+i*2.4+side*p local ex=x+rx*cos(theta); local ey=y+ry*sin(theta) ellipse(i==1 and 0xFFF2CB or 0xC8D4FF,fade*.68,ex,ey,.9,.9) end",
+      "progress_script": "t t * 3 t 2 * - * 0.56 * 0.44 +",
+      "preview": {
+        "distance": 2,
+        "script": "t 0.32 *"
+      }
+    }
+  ]
+}

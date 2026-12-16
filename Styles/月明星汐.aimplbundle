@@ -1,0 +1,146 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "月明星汐",
+    "font": "霞鹜文楷",
+    "font_face": "",
+    "font_weight": 500,
+    "font_style": 0,
+    "display_effect": "xingyueluo.lonely-drink-display-v2-json",
+    "reveal_effect": "xingyueluo.cyan-melancholy-reveal-v2-json",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 55,
+    "played_gradient_midpoint": 55,
+    "font_size_current": 36,
+    "font_size_normal": 32,
+    "line_spacing": 1.5,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.5450980392156862,
+        0.6862745098039216,
+        0.7725490196078432,
+        1.0
+      ],
+      "base_bottom": [
+        0.3333333333333333,
+        0.47843137254901963,
+        0.596078431372549,
+        1.0
+      ],
+      "base_outline": [
+        0.17647058823529413,
+        0.2901960784313726,
+        0.3843137254901961,
+        0.84
+      ],
+      "played_top": [
+        0.8823529411764706,
+        0.9607843137254902,
+        0.9254901960784314,
+        1.0
+      ],
+      "played_bottom": [
+        0.4745098039215686,
+        0.8117647058823529,
+        0.7725490196078432,
+        1.0
+      ],
+      "played_outline": [
+        0.22745098039215686,
+        0.47058823529411764,
+        0.4666666666666667,
+        0.84
+      ],
+      "background": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "custom_base_top": [
+        0.5450980392156862,
+        0.6862745098039216,
+        0.7725490196078432,
+        1.0
+      ],
+      "custom_base_bottom": [
+        0.3333333333333333,
+        0.47843137254901963,
+        0.596078431372549,
+        1.0
+      ],
+      "custom_played_top": [
+        0.8823529411764706,
+        0.9607843137254902,
+        0.9254901960784314,
+        1.0
+      ],
+      "custom_played_bottom": [
+        0.4745098039215686,
+        0.8117647058823529,
+        0.7725490196078432,
+        1.0
+      ]
+    },
+    "base_glow": {
+      "radius": 3,
+      "color": [
+        0.3607843137254902,
+        0.5294117647058824,
+        0.6470588235294118,
+        0.34
+      ]
+    },
+    "played_glow": {
+      "radius": 5,
+      "color": [
+        0.5137254901960784,
+        0.8470588235294118,
+        0.807843137254902,
+        0.56
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "xingyueluo.lonely-drink-display-v2-json",
+      "name": "月明星汐 · 青山入黛",
+      "translation_key": "-",
+      "duration_ms": 880,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 5,
+      "out_scale": 0.94,
+      "in_x": 0,
+      "in_y": -2,
+      "in_scale": 1.0,
+      "out_bloom": 0.1,
+      "in_bloom": 0.24,
+      "slot": 0.46,
+      "preview_scale": 0.86,
+      "preview_opacity": 0.65,
+      "lua_draw": "local p=t*t*(3-2*t); local fade=sin(t*3.14159); local w=width; if w>900 then w=900 end; local h=height; if h>300 then h=300 end; local mx=w*0.27; local my=-h*0.34; local mr=h*0.22; if mr<7 then mr=7 end; for i=1,8 do local a1=3.42+(i-1)*0.34; local a2=a1+0.29; local x1=mx+cos(a1)*mr; local y1=my+sin(a1)*mr; local x2=mx+cos(a2)*mr; local y2=my+sin(a2)*mr; line(0xD8EEE9,fade*0.17,x1,y1,x2,y2,0.8); end; for i=1,6 do local r=0.5+0.5*sin(seed*12.9898+i*78.233); local x=(r-0.5)*w*0.72+sin(p*1.7+i*0.9)*w*0.012; local y=-h*0.22+p*h*(0.34+(i%3)*0.07); local a=fade*(0.10+0.08*r); ellipse(0x9CCFC8,a,x,y,0.8,0.8); end; for i=1,2 do local side=1; if i==1 then side=-1 end; local x=side*w*(0.18+0.04*i)+sin(p*2.0+i)*w*0.012; local y=-h*0.12+p*h*(0.28+0.06*i); local a=fade*0.20; polygon(0xA9C7D5,a,x,y-2.0,x+1.2,y-0.2,x,y+2.0,x-1.2,y+0.2); end; for i=1,4 do local x1=-w*0.28+(i-1)*w*0.16; local y1=h*0.32+sin(i*0.8+p*0.6)*h*0.012; local x2=x1+w*0.10; local y2=y1+sin(i*0.8+1.0)*h*0.008; line(0x83A8B8,fade*0.10,x1,y1,x2,y2,0.65); end"
+    },
+    {
+      "kind": "reveal",
+      "id": "xingyueluo.cyan-melancholy-reveal-v2-json",
+      "name": "月明星汐 · 月照清溪",
+      "translation_key": "-",
+      "mask": "fade",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.14,
+      "accent": 0,
+      "radius": 1,
+      "solid": 0.72,
+      "progress_script": "t t * 3 t 2 * - *",
+      "lua_draw": "local pulse=sin(t*3.14159); local phase=seed*0.71; local sx=width*0.27+sin(phase+t*2.2)*0.8; local sy=-height*0.24-t*height*0.035; polygon(0xE4F4EC,pulse*0.42,sx,sy-2.0,sx+1.1,sy,sx,sy+2.0,sx-1.1,sy); ellipse(0x9BCFC4,pulse*0.26,-width*0.22+sin(phase+1.0)*0.7,height*0.16-t*2.0,0.75,0.75); ellipse(0xA9C8D8,pulse*0.18,width*0.12+sin(phase+2.0)*0.5,-height*0.08-t*1.4,0.6,0.6)"
+    }
+  ]
+}

@@ -14,18 +14,6 @@
       "description": "蝶影转场与金色染色。"
     },
     {
-      "id": "violet-starry-night",
-      "name": "紫星夜",
-      "file": "紫星夜.aimplbundle",
-      "description": "紫色星空配色与群星闪烁。"
-    },
-    {
-      "id": "snowfall",
-      "name": "落雪",
-      "file": "落雪.aimplbundle",
-      "description": "细雪转场与渐亮染色。"
-    },
-    {
       "id": "black-flash",
       "name": "黑闪",
       "file": "黑闪.aimplbundle",
@@ -66,6 +54,42 @@
       "name": "余光未尽",
       "file": "余光未尽.aimplbundle",
       "description": "为《我用什么把你留住》设计，同色暖白靠辉光区分播放状态，含萤火初明换句、生命微光换字和回光留痕反转换字。"
+    },
+    {
+      "id": "snow-blossoms",
+      "name": "六出飞花",
+      "file": "六出飞花.aimplbundle",
+      "description": "换句使用「琼枝漫雪」，换字使用「雪融初暖」。"
+    },
+    {
+      "id": "galactic-convergence",
+      "name": "星河共引",
+      "file": "星河共引.aimplbundle",
+      "description": "换句使用「万象循轨」，换字使用「星核初诞」。"
+    },
+    {
+      "id": "moon-and-star-tide",
+      "name": "月明星汐",
+      "file": "月明星汐.aimplbundle",
+      "description": "换句使用「青山入黛」，换字使用「月照清溪」。"
+    },
+    {
+      "id": "golden-flow",
+      "name": "流光跃金",
+      "file": "流光跃金.aimplbundle",
+      "description": "换句使用「蝶引流光」，换字使用「星芒共鸣」。"
+    },
+    {
+      "id": "century-of-harmony",
+      "name": "百年好合",
+      "file": "百年好合.aimplbundle",
+      "description": "换句使用「华堂结彩」，换字使用「金喜迸发」。"
+    },
+    {
+      "id": "paired-flowers-and-moon",
+      "name": "花月成双",
+      "file": "花月成双.aimplbundle",
+      "description": "换句使用「双扇邀月」，换字使用「花绽月明」。"
     }
   ]
 }

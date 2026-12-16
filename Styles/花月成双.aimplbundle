@@ -1,0 +1,145 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "花月成双",
+    "font": "LXGW WenKai",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_style": 0,
+    "display_effect": "huayuechengshuang.display.paired-fans-v1",
+    "reveal_effect": "huayuechengshuang.reveal.flower-moon-v1",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 60,
+    "played_gradient_midpoint": 53,
+    "font_size_current": 43.2000008,
+    "font_size_normal": 36,
+    "line_spacing": 1.60000002,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        1.0,
+        1.0,
+        1.0,
+        1
+      ],
+      "base_bottom": [
+        1.0,
+        0.9490196078431372,
+        0.8509803921568627,
+        1
+      ],
+      "base_outline": [
+        0.7215686274509804,
+        0.6627450980392157,
+        0.5686274509803921,
+        0.36
+      ],
+      "played_top": [
+        1.0,
+        0.9607843137254902,
+        0.9686274509803922,
+        1
+      ],
+      "played_bottom": [
+        0.9529411764705882,
+        0.592156862745098,
+        0.7019607843137254,
+        1
+      ],
+      "played_outline": [
+        0.6352941176470588,
+        0.2980392156862745,
+        0.4392156862745098,
+        0.368
+      ],
+      "background": [
+        0.0784313753,
+        0.117647059,
+        0.176470593,
+        0.349999994
+      ],
+      "custom_base_top": [
+        1.0,
+        1.0,
+        1.0,
+        1
+      ],
+      "custom_base_bottom": [
+        1.0,
+        0.9490196078431372,
+        0.8509803921568627,
+        1
+      ],
+      "custom_played_top": [
+        1.0,
+        0.9607843137254902,
+        0.9686274509803922,
+        1
+      ],
+      "custom_played_bottom": [
+        0.9529411764705882,
+        0.592156862745098,
+        0.7019607843137254,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 2,
+      "color": [
+        1.0,
+        0.9725490196078431,
+        0.9176470588235294,
+        0.5525
+      ]
+    },
+    "played_glow": {
+      "radius": 3,
+      "color": [
+        0.9686274509803922,
+        0.6470588235294118,
+        0.7529411764705882,
+        0.561
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "huayuechengshuang.display.paired-fans-v1",
+      "name": "花月成双 · 双扇邀月",
+      "translation_key": "-",
+      "duration_ms": 500,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 0,
+      "out_scale": 1,
+      "in_x": 0,
+      "in_y": 0,
+      "in_scale": 1,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.460000008,
+      "preview_scale": 0.860000014,
+      "preview_opacity": 0.649999976,
+      "lua_draw": "local function rnd(i) return .5+.5*sin(seed*12.9898+i*78.233) end local function petal(x,y,r,rot,col,a) local c=cos(rot); local s=sin(rot) local function pt(dx,dy) return x+(dx*c-dy*s)*r,y+(dx*s+dy*c)*r end local x1,y1=pt(0,-1); local x2,y2=pt(.58,-.62) local x3,y3=pt(.55,.15); local x4,y4=pt(0,.88) local x5,y5=pt(-.55,.15); local x6,y6=pt(-.58,-.62) polygon(col,a,x1,y1,x2,y2,x3,y3,x4,y4,x5,y5,x6,y6) end local function moon(x,y,r,a) ellipse(0xF2D594,a*.63,x,y,r*1.17,r*1.17) ellipse(0xFFFDF5,a*.96,x,y,r,r) ellipse(0xFFE9BB,a*.36,x-r*.24,y+r*.12,r*.48,r*.60) end local function fan(x,y,r,angle,open,a) local half=.92*open local function rim(k) local b=angle+half*(k/3-1);return x+r*cos(b),y+r*sin(b) end local x0,y0=rim(0);local x1,y1=rim(1);local x2,y2=rim(2) local x3,y3=rim(3);local x4,y4=rim(4);local x5,y5=rim(5);local x6,y6=rim(6) polygon(0xE78AA8,a*.82,x,y,x0,y0,x1,y1,x2,y2,x3,y3,x4,y4,x5,y5,x6,y6) local inner=r*.82 local function ir(k) local b=angle+half*(k/3-1);return x+inner*cos(b),y+inner*sin(b) end local a0,b0=ir(0);local a1,b1=ir(1);local a2,b2=ir(2) local a3,b3=ir(3);local a4,b4=ir(4);local a5,b5=ir(5);local a6,b6=ir(6) polygon(0xFFE0EA,a*.54,x,y,a0,b0,a1,b1,a2,b2,a3,b3,a4,b4,a5,b5,a6,b6) local px=x0;local py=y0 for k=0,6 do local xx,yy=rim(k) line(0xFFF2CE,a*.72,x,y,xx,yy,.53) if k>0 then line(0xF8D49C,a*.90,px,py,xx,yy,.84) end px=xx;py=yy end ellipse(0xFFE7BA,a*.92,x,y,1.25,1.25) end local w=width;if w>1000 then w=1000 end;if w<36 then w=36 end local h=height;if h>300 then h=300 end;if h<24 then h=24 end local p=t;local q=p*p*(3-2*p) local fade=1 if p<.13 then fade=p/.13 elseif p>.60 then fade=(1-p)/.40 end local open=.28+.72*q local r=w*.12;if r>20 then r=20 end;if r<8 then r=8 end for i=1,2 do local side=-1;if i==2 then side=1 end local x=side*w*(.32+.09*q) local y=-h*.17-q*2 fan(x,y,r,-1.5707963+side*(.40-.25*q),open,fade) end moon(0,-h*.38-2,4.8+1.2*q,fade*.74) local n=12;if w<160 then n=6 elseif w<360 then n=8 end for i=1,n do local side=-1;if i%2==0 then side=1 end local a=rnd(i*7+1);local b=rnd(i*7+2);local c=rnd(i*7+3) local x=side*w*(.14+a*.20+q*.13)+sin(q*4+i)*3.8 local y=-h*(.18+.22*b)+q*(4+5*c) local col=0xF3A5BD;if i%3==0 then col=0xFFD4E2 elseif i%3==1 then col=0xE987AA end petal(x,y,1.8+c*1.5,a*6.2831853+side*q*.65,col,fade*(.64+.28*b)) end"
+    },
+    {
+      "kind": "reveal",
+      "id": "huayuechengshuang.reveal.flower-moon-v1",
+      "name": "花月成双 · 花绽月明",
+      "translation_key": "-",
+      "mask": "linear",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.1,
+      "accent": 0,
+      "radius": 0.975,
+      "solid": 0.74,
+      "lua_draw": "local function rnd(i) return .5+.5*sin(seed*12.9898+i*78.233) end local function petal(x,y,r,rot,col,a) local c=cos(rot); local s=sin(rot) local function pt(dx,dy) return x+(dx*c-dy*s)*r,y+(dx*s+dy*c)*r end local x1,y1=pt(0,-1); local x2,y2=pt(.58,-.62) local x3,y3=pt(.55,.15); local x4,y4=pt(0,.88) local x5,y5=pt(-.55,.15); local x6,y6=pt(-.58,-.62) polygon(col,a,x1,y1,x2,y2,x3,y3,x4,y4,x5,y5,x6,y6) end local function moon(x,y,r,a) ellipse(0xF2D594,a*.63,x,y,r*1.17,r*1.17) ellipse(0xFFFDF5,a*.96,x,y,r,r) ellipse(0xFFE9BB,a*.36,x-r*.24,y+r*.12,r*.48,r*.60) end local w=width;if w>120 then w=120 end;if w<12 then w=12 end local h=height;if h>140 then h=140 end;if h<12 then h=12 end local p=t local fade=1-p local grow=.58+.42*sin(p*1.5707963) local side=1;if seed%2==0 then side=-1 end local x=side*(w*.29+1+p*2.8);local y=-h*.38-p*2.8 local r=(4.1+.75*rnd(3))*grow for i=0,4 do local a=i*1.256637061+p*.22 local px=x+cos(a)*r*.63;local py=y+sin(a)*r*.63 local col=0xF4A2BC;if i%2==0 then col=0xFFD5E2 end petal(px,py,r*.62,a+1.5707963,col,fade*.92) end ellipse(0xFFF3C8,fade*.96,x,y,1.05,1.05) moon(-side*(w*.28+1+p*1.7),-h*.37-p*2.4,2.25+.6*grow,fade*.70) for i=1,2 do local q=rnd(i*11+5) petal(x+side*p*(3+3*q),y+p*(2+i*2),1.4+.45*q,q*6.2831853+p*.8,0xF6AAC4,fade*.64) end"
+    }
+  ]
+}
