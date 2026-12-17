@@ -96,6 +96,42 @@
       "name": "烛影问月",
       "file": "烛影问月.aimplbundle",
       "description": "换句使用「圆缺寄愿」，换字使用「千丝绾结」。"
+    },
+    {
+      "id": "fengwuliuxia",
+      "name": "凤舞流霞",
+      "file": "凤舞流霞.aimplbundle",
+      "description": "换句使用「丹凤流焰」，换字使用「三翎溅金」。"
+    },
+    {
+      "id": "chujianruxi",
+      "name": "初见如昔",
+      "file": "初见如昔.aimplbundle",
+      "description": "换句使用「粉蓝流转」，换字使用「忆晶重构」。"
+    },
+    {
+      "id": "sunnyrhapsody",
+      "name": "晴空随想曲",
+      "file": "晴空随想曲.aimplbundle",
+      "description": "换句使用「盛夏逐风」，换字使用「三重风旋」。"
+    },
+    {
+      "id": "yingyingyishui",
+      "name": "盈盈一水",
+      "file": "盈盈一水.aimplbundle",
+      "description": "换句使用「双莲相映」，换字使用「落花点水」。"
+    },
+    {
+      "id": "votivewing",
+      "name": "终抵群星",
+      "file": "终抵群星.aimplbundle",
+      "description": "换句使用「破晓之翼」，换字使用「羽光」。"
+    },
+    {
+      "id": "yanyinguixin",
+      "name": "雁引归心",
+      "file": "雁引归心.aimplbundle",
+      "description": "换句使用「雁过故园」，换字使用「流光回溯」。"
     }
   ]
 }

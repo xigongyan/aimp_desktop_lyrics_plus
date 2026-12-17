@@ -1,0 +1,151 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "初见如昔",
+    "font": "Source Han Serif SC",
+    "font_face": "SemiBold",
+    "font_weight": 600,
+    "font_style": 0,
+    "display_effect": "chujianruxi.display.storybook.v15",
+    "reveal_effect": "chujianruxi.reveal.reverie.v12",
+    "highlight_enabled": true,
+    "glow_enabled": true,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 48,
+    "played_gradient_midpoint": 50,
+    "font_size_current": 43.2000008,
+    "font_size_normal": 36,
+    "line_spacing": 1.6,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.83137255,
+        0.82352941,
+        1.0,
+        1
+      ],
+      "base_bottom": [
+        0.57254902,
+        0.50196078,
+        0.89803922,
+        1
+      ],
+      "base_outline": [
+        0.4,
+        0.34117647,
+        0.67058824,
+        0.48
+      ],
+      "played_top": [
+        1.0,
+        0.6745098,
+        0.8627451,
+        1
+      ],
+      "played_bottom": [
+        0.51372549,
+        0.90588235,
+        1.0,
+        1
+      ],
+      "played_outline": [
+        0.58431373,
+        0.41960784,
+        0.74509804,
+        0.46
+      ],
+      "background": [
+        0.0784313753,
+        0.117647059,
+        0.176470593,
+        0.349999994
+      ],
+      "custom_base_top": [
+        0.83137255,
+        0.82352941,
+        1.0,
+        1
+      ],
+      "custom_base_bottom": [
+        0.57254902,
+        0.50196078,
+        0.89803922,
+        1
+      ],
+      "custom_played_top": [
+        1.0,
+        0.6745098,
+        0.8627451,
+        1
+      ],
+      "custom_played_bottom": [
+        0.51372549,
+        0.90588235,
+        1.0,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 3,
+      "color": [
+        0.61176471,
+        0.60784314,
+        1.0,
+        0.3
+      ]
+    },
+    "played_glow": {
+      "radius": 4,
+      "color": [
+        0.84705882,
+        0.70588235,
+        1.0,
+        0.35
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "chujianruxi.display.storybook.v15",
+      "name": "初见如昔 · 粉蓝流转",
+      "translation_key": "-",
+      "duration_ms": 1500,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 0,
+      "out_scale": 1,
+      "in_x": 0,
+      "in_y": 0,
+      "in_scale": 1,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.460000008,
+      "preview_scale": 0.860000014,
+      "preview_opacity": 0.649999976,
+      "lua_draw": "if t<=0 or t>=1 then return end local pi=3.141592653589793 local function ease(z) if z<=0 then return 0 elseif z>=1 then return 1 end return z*z*(3-2*z) end local function gem(x,y,r,q,c,a) if a<=0 or r<0.05 then return end local u=r*cos(q) local v=r*sin(q) local A=x+v local B=y-u local C=x+0.51*u-0.13*v local D=y+0.51*v+0.13*u local E=x-0.78*v-0.2*u local F=y+0.78*u-0.2*v local G=x-0.52*u-0.13*v local H=y-0.52*v+0.13*u polygon(c,a,A,B,C,D,E,F,G,H) polygon(0xFCFAFF,0.72*a,A,B,x+0.08*u,y+0.08*v,G,H) polygon(0xAC83ED,0.5*a,G,H,x+0.08*u,y+0.08*v,E,F) line(0xFFFFFF,0.92*a,A,B,C,D,0.57) end local function star(x,y,r,a) if a<=0 then return end local b=0.19*r ellipse(0xFFB4E4,a*0.23,x,y,r*0.8,r*0.8) polygon(0xFFF6DF,a,x,y-r,x+b,y-b,x+0.8*r,y,x+b,y+b,x,y+r,x-b,y+b,x-0.8*r,y,x-b,y-b) end local s=height/45 if s>1 then s=1 elseif s<0.74 then s=0.74 end local y=-height*0.5-3*s local p=ease((t-0.12)/0.245) local a=ease((t-0.08)/0.18)*(1-ease((t-0.65)/0.20)) local w=(3+28*p)*s local function Y(z) return y-z*s*0.78 end if a>0 then for k=-1,1,2 do local x=k*w local c=0x72D8FF local ink=0x8378C4 local sheet=0xCCEDFF if k>0 then c=0xFA86C5 ink=0xC15C9F sheet=0xFFD9EF end polygon(c,a,0,y,x*0.46,Y(3),x*1.05,Y(1),x*0.92,Y(20),x*0.4,Y(22),0,Y(18)) polygon(0xFFF3FF,a,0,Y(1.4),x*0.44,Y(4.9),x,Y(3),x*0.89,Y(20.3),x*0.42,Y(22.8),x*0.2,Y(21.4),0,Y(18)) polygon(sheet,a,0,Y(2.6),x*0.23,Y(5.5),x*0.52,Y(6.8),x*0.94,Y(4.8),x*0.85,Y(21.6),x*0.49,Y(23.4),x*0.23,Y(22.3),0,Y(18.1)) line(0xFFF8D5,a,x*0.98,Y(2.4),0,Y(0.6),0.8*s) for j=1,3 do local q=19-j*3 line(ink,a*0.63,x*0.18,Y(q),x*0.43,Y(q+1.18),0.7*s) line(ink,a*0.63,x*0.43,Y(q+1.18),x*(0.79-0.08*j),Y(q+0.85),0.7*s) end end for j=0,2 do local f=(t-0.34-j*0.088)/0.179 if f>0 and f<1 then local q=pi*ease(f) local x=w*cos(q) local h=sin(q) local c=0xFFF9FF if j==1 then c=0xFBCDEB end polygon(c,a,0,Y(2.3),x*0.38+3*s*h,Y(6+6*h),x*0.95,Y(4+7*h),x*0.85,Y(21+6*h),x*0.42+3*s*h,Y(23+4*h),0,Y(18)) line(0xE69ECF,a,x*0.95,Y(4+7*h),x*0.85,Y(21+6*h),0.8*s) star(x*0.47,Y(14+5*h),2.65*s,a) end end local shine=a*(0.72+0.28*cos(6*pi*(t-0.4))) line(0xFFE5AA,0.22*shine,0,Y(2),0,Y(17),4.5*s) line(0xF4BD84,a,0,Y(0.6),0,Y(18),1.45*s) line(0xFFFFE9,shine,0,Y(1),0,Y(17.8),0.73*s) for j=0,3 do local f=(t-0.32-0.082*j)/0.24 if f>0 and f<1 then local k=1 if j%2==0 then k=-1 end star(k*(w*0.88+s*(4+12*f)),Y(6+4*(j%3)+6*f),s*(1.3+0.86*sin(pi*f)),a*0.92*sin(pi*f)) end end star(0,Y(2),2.5*s,a) end local z=ease(t/0.25) local u=ease((t-0.615)/0.3) local alpha=sin(pi*z)+sin(pi*u) if alpha>0.001 then for j=0,7 do local k=1 if j%2==0 then k=-1 end local c=0xFF96D2 if k<0 then c=0x9EDFFF end local x=k*s*(5+2.7*j+(1-z+u)*(13+4*j)) local h=13+7*sin(j*2.4+2*u+z) gem(x,Y(h),s*(2.5+0.54*(j%4)),k*(0.28+u-z),c,alpha*0.93) end end local wave=ease(t/0.18)*(1-ease((t-0.78)/0.22)) local L=width*0.235 if L>78*s then L=78*s elseif L<32*s then L=32*s end L=L*(0.76+0.24*wave) local base=height*0.5+13*s local H=s*(6.5+0.6*wave) local function path(q) local x=L*sin(q) local y=base-H*sin(2*q) local dx=L*cos(q) local dy=-2*H*cos(2*q) local twist=cos(q*0.5-0.54+0.17*sin(2*pi*t)) local r=2.32*s*twist/(dx*dx+dy*dy)^0.5 return x,y,-dy*r,dx*r end local colors={0xc1b2f2,0xbeb3f2,0xbdb4f3,0xbab5f4,0xb8b6f4,0xb5b7f5,0xb2b8f6,0xaeb9f7,0xaabbf8,0xa6bcf8,0xa1bef9,0x9bbffa,0x96c1fa,0x8fc2fb,0x89c4fb,0x82c6fb,0x7bc7fa,0x77c8fa,0x77c8fa,0x77c8fa,0x77c8fa,0x7bc7fa,0x82c6fb,0x89c4fb,0x8fc2fb,0x96c1fa,0x9bbffa,0xa1bef9,0xa6bcf8,0xaabbf8,0xaeb9f7,0xb2b8f6,0xb5b7f5,0xb8b6f4,0xbab5f4,0xbdb4f3,0xbeb3f2,0xc1b2f2,0xc1b2f2,0xc3b2f1,0xc5b1f0,0xc7b0ef,0xcaafee,0xccaeed,0xcfadec,0xd3abea,0xd6a9e8,0xdaa7e6,0xdfa5e4,0xe3a3e1,0xe8a1de,0xed9eda,0xf29bd6,0xf798d2,0xfc95cd,0xff93cb,0xff93cb,0xff93cb,0xff93cb,0xfc95cd,0xf798d2,0xf29bd6,0xed9eda,0xe8a1de,0xe3a3e1,0xdfa5e4,0xdaa7e6,0xd6a9e8,0xd3abea,0xcfadec,0xccaeed,0xcaafee,0xc7b0ef,0xc5b1f0,0xc3b2f1,0xc1b2f2} local glints={0xe3e5fa,0xe2e5fb,0xe1e6fb,0xe0e6fb,0xdfe7fb,0xdee7fc,0xdde8fc,0xdce8fc,0xdae9fd,0xd8eafd,0xd6eafd,0xd4ebfe,0xd2ecfe,0xd0edfe,0xcdeeff,0xcbefff,0xc8f0ff,0xc7f1ff,0xc7f1ff,0xc7f1ff,0xc7f1ff,0xc8f0ff,0xcbefff,0xcdeeff,0xd0edfe,0xd2ecfe,0xd4ebfe,0xd6eafd,0xd8eafd,0xdae9fd,0xdce8fc,0xdde8fc,0xdee7fc,0xdfe7fb,0xe0e6fb,0xe1e6fb,0xe2e5fb,0xe3e5fa,0xe3e5fa,0xe4e5fa,0xe5e4fa,0xe6e4fa,0xe7e3f9,0xe8e3f9,0xe9e2f9,0xeae2f8,0xece1f8,0xeee0f7,0xf0e0f6,0xf2dff6,0xf4def5,0xf6ddf4,0xf9dcf3,0xfbdbf2,0xfedaf1,0xffd9f0,0xffd9f0,0xffd9f0,0xffd9f0,0xfedaf1,0xfbdbf2,0xf9dcf3,0xf6ddf4,0xf4def5,0xf2dff6,0xf0e0f6,0xeee0f7,0xece1f8,0xeae2f8,0xe9e2f9,0xe8e3f9,0xe7e3f9,0xe6e4fa,0xe5e4fa,0xe4e5fa,0xe3e5fa} local x,y,b,h=path(pi*0.5) for i=1,76 do local q=pi*(0.5+i/38) local X,V,B,D=path(q) local z=cos(q-pi/76) local c=colors[i] local g=glints[i] local w=wave*(0.85+0.13*z)*(1-0.6*ease((-z-0.944)/0.056)) local dx=X-x local dy=V-y local e=0.27*s/(dx*dx+dy*dy)^0.5 local u=x-dx*e local j=y-dy*e polygon(c,w,u-b,j-h,X-B,V-D,X+B,V+D,u+b,j+h) local shine=0.89-0.58*ease((sin(q-pi/76)-0.84)/0.16) polygon(g,w*shine,u+0.23*b,j+0.23*h,X+0.23*B,V+0.23*D,X+B,V+D,u+b,j+h) if z>0.925 then line(0xFFF5FF,w*ease((z-0.925)/0.075),x+b,y+h,X+B,V+D,0.66*s) end x,y,b,h=X,V,B,D end for k=0,1 do local q=2*pi*(t-0.09)+k*pi local X,V=path(q) local z=cos(q) local a=wave*(0.8+0.19*z) a=a*(1-0.82*ease((-z-0.94)/0.06)) star(X,V,s*(3.05+0.44*sin(4*q)),a) for i=1,2 do local U,W=path(q-0.12*i) ellipse(0xFFF6FF,a*(1-0.29*i),U,W,0.88*s,0.74*s) end end if t>0.62 then local f=(t-0.62)/0.38 local b=sin(pi*f) star(0,Y(12),5.2*s,b) end if t>0.565 and t<0.94 then for j=0,9 do local f=(t-0.565-0.013*j)/0.24 if f>0 and f<1 then local k=1 if j%2==0 then k=-1 end local x=k*s*(7+j*1.9+f*14) local h=12+7*sin(4*j+f*2.6) local b=sin(pi*f) ellipse(0xFFE7FA,b,x,Y(h),s*(0.6+j%3*0.24),0.77*s) end end end",
+      "progress_script": "t 5 * 1 min t 5 * 1 min * 3 t 5 * 1 min 2 * - *"
+    },
+    {
+      "kind": "reveal",
+      "id": "chujianruxi.reveal.reverie.v12",
+      "name": "初见如昔 · 忆晶重构",
+      "translation_key": "-",
+      "mask": "fade",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.12,
+      "accent": 0,
+      "radius": 0.975,
+      "solid": 0.74,
+      "lua_draw": "if t<=0 or t>=1 then return end local pi=3.141592653589793 local function ease(z) if z<=0 then return 0 elseif z>=1 then return 1 end return z*z*(3-2*z) end local function gem(x,y,r,q,c,a) if a<=0 or r<0.05 then return end local u=r*cos(q) local v=r*sin(q) local A=x+v local B=y-u local C=x+0.51*u-0.13*v local D=y+0.51*v+0.13*u local E=x-0.78*v-0.2*u local F=y+0.78*u-0.2*v local G=x-0.52*u-0.13*v local H=y-0.52*v+0.13*u polygon(c,a,A,B,C,D,E,F,G,H) polygon(0xFCFAFF,0.72*a,A,B,x+0.08*u,y+0.08*v,G,H) polygon(0xAC83ED,0.5*a,G,H,x+0.08*u,y+0.08*v,E,F) line(0xFFFFFF,0.92*a,A,B,C,D,0.57) end local function star(x,y,r,a) if a<=0 then return end local b=0.19*r ellipse(0xFFB4E4,a*0.23,x,y,r*0.8,r*0.8) polygon(0xFFF6DF,a,x,y-r,x+b,y-b,x+0.8*r,y,x+b,y+b,x,y+r,x-b,y+b,x-0.8*r,y,x-b,y-b) end local s=height/46 if s>1.18 then s=1.18 elseif s<0.68 then s=0.68 end local w=width*0.48 if w>25*s then w=25*s end local phase=(seed%13)*0.44 for i=0,7 do local f=(t-0.019*(i%4))/0.59 if f>0 and f<1 then local a=ease(5*f)*(1-ease((f-0.41)/0.53)) local p=ease((f-0.09)/0.91) local q=phase+i*1.571+(i>3 and 0.74 or 0)+0.66*p local x=1.2*(w+6*s)*cos(q)*(1-p) local y=32.4*s*sin(q)*(1-p) local c=0xFF91CF if i%2==1 then c=0x72DDFF end if i<4 then gem(x,y,s*(4.25+0.66*cos(phase+i))*(1-0.59*p),q+0.94*p,c,a*0.94) else ellipse(c,a*0.86,x,y,s*1.03,s*0.84) end end end if t>0.39 and t<0.76 then local a=sin(pi*(t-0.39)/0.37) ellipse(0xE9D5FF,a*0.18,0,0,9*s,8*s) star(0,0,4.4*s*a,0.8*a) end if t>0.57 then local f=(t-0.57)/0.43 local a=sin(pi*f) local r=s*(6+21*f*(2-f)) for i=0,2 do local q=phase*0.29+i*2.094+f*0.23 local c=0xFFB8E6 if i==1 then c=0xBDEAFF elseif i==2 then c=0xD3BCFF end local x=r*cos(q) local y=r*0.92*sin(q) for j=1,9 do local z=q+0.17*j local X=r*cos(z) local Y=r*0.92*sin(z) line(c,a*0.57*sin(pi*(j-0.5)/9),x,y,X,Y,0.88*s) x,y=X,Y end star(x,y,s*(1.35+0.58*i),a*0.93) end end",
+      "progress_script": "t t * 3 t 2 * - * 0.84 * 0.16 +",
+      "preview": {
+        "distance": 3,
+        "script": "t t * 0.16 *"
+      }
+    }
+  ]
+}
