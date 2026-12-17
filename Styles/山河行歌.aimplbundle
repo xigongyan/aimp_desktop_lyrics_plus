@@ -1,0 +1,151 @@
+{
+  "format": "AIMP-LYRIC-BUNDLE",
+  "version": 1,
+  "style": {
+    "name": "山河行歌",
+    "font": "方正舒体",
+    "font_face": "",
+    "font_weight": 400,
+    "font_style": 0,
+    "display_effect": "shanhexingge.display.wind.v1",
+    "reveal_effect": "shanhexingge.reveal.brocade.v13",
+    "highlight_enabled": true,
+    "glow_enabled": false,
+    "background_enabled": false,
+    "unplayed_gradient_midpoint": 55,
+    "played_gradient_midpoint": 56,
+    "font_size_current": 43.2000008,
+    "font_size_normal": 36,
+    "line_spacing": 1.55,
+    "color_scheme": 6,
+    "colors": {
+      "base_top": [
+        0.7137255,
+        0.972549,
+        0.9137255,
+        1
+      ],
+      "base_bottom": [
+        0.2117647,
+        0.7137255,
+        0.7372549,
+        1
+      ],
+      "base_outline": [
+        0.1568627,
+        0.4980392,
+        0.5098039,
+        0.42
+      ],
+      "played_top": [
+        1.0,
+        0.9882353,
+        0.9294118,
+        1
+      ],
+      "played_bottom": [
+        0.9529412,
+        0.7215686,
+        0.3098039,
+        1
+      ],
+      "played_outline": [
+        0.7176471,
+        0.4784314,
+        0.2117647,
+        0.4
+      ],
+      "background": [
+        0.0784313753,
+        0.117647059,
+        0.176470593,
+        0.349999994
+      ],
+      "custom_base_top": [
+        0.7137255,
+        0.972549,
+        0.9137255,
+        1
+      ],
+      "custom_base_bottom": [
+        0.2117647,
+        0.7137255,
+        0.7372549,
+        1
+      ],
+      "custom_played_top": [
+        1.0,
+        0.9882353,
+        0.9294118,
+        1
+      ],
+      "custom_played_bottom": [
+        0.9529412,
+        0.7215686,
+        0.3098039,
+        1
+      ]
+    },
+    "base_glow": {
+      "radius": 0,
+      "color": [
+        0.3294118,
+        0.8117647,
+        0.7686275,
+        0.32
+      ]
+    },
+    "played_glow": {
+      "radius": 0,
+      "color": [
+        1.0,
+        0.8980392,
+        0.627451,
+        0.35
+      ]
+    }
+  },
+  "effects": [
+    {
+      "kind": "display",
+      "id": "shanhexingge.display.wind.v1",
+      "name": "山河行歌 · 长风万里",
+      "translation_key": "-",
+      "duration_ms": 960,
+      "layout": "single",
+      "easing": "smooth",
+      "out_x": 0,
+      "out_y": 0,
+      "out_scale": 1,
+      "in_x": 0,
+      "in_y": 0,
+      "in_scale": 1,
+      "out_bloom": 0,
+      "in_bloom": 0,
+      "slot": 0.460000008,
+      "preview_scale": 0.860000014,
+      "preview_opacity": 0.649999976,
+      "lua_draw": "if t<=0 or t>=1 then return end local w=width*0.47 if w<42 then w=42 end if w>420 then w=420 end local h=height*0.5 if h>56 then h=56 end local pi=3.141592653589793 local function silk(n,col) local p=(t-0.027*n)/0.815 if p<=0 or p>=1 then return end local a=sin(pi*p) local function point(i) local z=i/12 local u=p*1.6-0.6+z*0.6 local x=w*(2*u-1) local y=h+9+n*1.9+3.5*sin(7*u-3*p+n*0.66)+1.8*sin(13*u+2*p) local b=(0.3+1.15*sin(pi*z))*(1-0.11*n) return x,y,b,u end local x,y,b,u=point(0) for i=1,12 do local xx,yy,bb,uu=point(i) if u>=0 and uu<=1 then polygon(col,a*0.88,x,y-b,xx,yy-bb,xx,yy+bb,x,y+b) end x,y,b,u=xx,yy,bb,uu end end silk(0,0xFFD15C) silk(1,0x35BFA8) silk(2,0xE75B45) silk(3,0x587BC7) for i=0,2 do local p=(t-0.045*i)/(1-0.045*i) if p>0 and p<1 then local a=sin(pi*p) local x=w*(1.78*p-0.92)-i*6 local y=-h-8-6*sin(pi*p)-i*4+2*sin(7*p+i) local r=(6.4-i*0.72)*(1-0.39*p) local flap=sin(p*15+i*1.2) for k=-1,1,2 do local b=x+k*r*0.46 local f=y-r*(0.24+0.34*flap) polygon(0xFFF5D8,a*0.95,x,y,b,f,x+k*r,y-r*(0.17+0.88*flap),b,f+1.05,x,y+1.2) end end end",
+      "progress_script": "t 3 * 1 min t 3 * 1 min * 3 t 3 * 1 min 2 * - *"
+    },
+    {
+      "kind": "reveal",
+      "id": "shanhexingge.reveal.brocade.v13",
+      "name": "山河行歌 · 阶锦流韵",
+      "translation_key": "-",
+      "mask": "fade",
+      "dx": 1,
+      "dy": 0,
+      "feather": 0.12,
+      "accent": 0,
+      "radius": 0.975,
+      "solid": 0.74,
+      "lua_draw": "if t<=0 or t>=1 then return end local a=sin(t*3.14159265359) local h=height if h>86 then h=86 end local w=width if w>78 then w=78 end local x=w*0.12+12*t local y=-h*0.48-4-15*t-3*a local r=3.8+2.5*a local q=0.24*(t-0.5) local u,v=cos(q),sin(q) local function X(i,j) return x+r*(u*i-v*j) end local function Y(i,j) return y+r*(v*i+u*j) end local col=0xE75B45 if seed%3==1 then col=0x209E94 elseif seed%3==2 then col=0x36589C end polygon(0xF5CE7C,a*0.97,X(-1,0.025),Y(-1,0.025),X(-1,-0.2),Y(-1,-0.2),X(-0.6,-0.2),Y(-0.6,-0.2),X(-0.6,-0.6),Y(-0.6,-0.6),X(-0.2,-0.6),Y(-0.2,-0.6),X(-0.2,-1),Y(-0.2,-1),X(0.2,-1),Y(0.2,-1),X(0.2,-0.6),Y(0.2,-0.6),X(0.6,-0.6),Y(0.6,-0.6),X(0.6,-0.2),Y(0.6,-0.2),X(1,-0.2),Y(1,-0.2),X(1,0.025),Y(1,0.025)) polygon(0xF5CE7C,a*0.97,X(1,-0.025),Y(1,-0.025),X(1,0.2),Y(1,0.2),X(0.6,0.2),Y(0.6,0.2),X(0.6,0.6),Y(0.6,0.6),X(0.2,0.6),Y(0.2,0.6),X(0.2,1),Y(0.2,1),X(-0.2,1),Y(-0.2,1),X(-0.2,0.6),Y(-0.2,0.6),X(-0.6,0.6),Y(-0.6,0.6),X(-0.6,0.2),Y(-0.6,0.2),X(-1,0.2),Y(-1,0.2),X(-1,-0.025),Y(-1,-0.025)) polygon(col,a*0.97,X(-0.68,0.017),Y(-0.68,0.017),X(-0.68,-0.136),Y(-0.68,-0.136),X(-0.408,-0.136),Y(-0.408,-0.136),X(-0.408,-0.408),Y(-0.408,-0.408),X(-0.136,-0.408),Y(-0.136,-0.408),X(-0.136,-0.68),Y(-0.136,-0.68),X(0.136,-0.68),Y(0.136,-0.68),X(0.136,-0.408),Y(0.136,-0.408),X(0.408,-0.408),Y(0.408,-0.408),X(0.408,-0.136),Y(0.408,-0.136),X(0.68,-0.136),Y(0.68,-0.136),X(0.68,0.017),Y(0.68,0.017)) polygon(col,a*0.97,X(0.68,-0.017),Y(0.68,-0.017),X(0.68,0.136),Y(0.68,0.136),X(0.408,0.136),Y(0.408,0.136),X(0.408,0.408),Y(0.408,0.408),X(0.136,0.408),Y(0.136,0.408),X(0.136,0.68),Y(0.136,0.68),X(-0.136,0.68),Y(-0.136,0.68),X(-0.136,0.408),Y(-0.136,0.408),X(-0.408,0.408),Y(-0.408,0.408),X(-0.408,0.136),Y(-0.408,0.136),X(-0.68,0.136),Y(-0.68,0.136),X(-0.68,-0.017),Y(-0.68,-0.017)) polygon(0xFFF0CC,a*0.97,X(-0.19,-0.19),Y(-0.19,-0.19),X(0.19,-0.19),Y(0.19,-0.19),X(0.19,0.19),Y(0.19,0.19),X(-0.19,0.19),Y(-0.19,0.19)) for k=-1,1,2 do line(0xFFDE94,a*0.82,X(k*0.93,-0.4),Y(k*0.93,-0.4),X(k*1.31,0),Y(k*1.31,0),0.85) line(0xFFDE94,a*0.82,X(k*1.31,0),Y(k*1.31,0),X(k*0.93,0.4),Y(k*0.93,0.4),0.85) ellipse(0xFFD578,a*0.85,x+k*(8+3*t),y+5*t+k*2,1.08,1.08) end",
+      "progress_script": "t t * 3 t 2 * - * 0.82 * 0.18 +",
+      "preview": {
+        "distance": 3,
+        "script": "t t * 0.18 *"
+      }
+    }
+  ]
+}

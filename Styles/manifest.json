@@ -8,12 +8,6 @@
       "description": "余火飘散与火痕染色。"
     },
     {
-      "id": "flowing-light",
-      "name": "流光",
-      "file": "流光.aimplbundle",
-      "description": "蝶影转场与金色染色。"
-    },
-    {
       "id": "black-flash",
       "name": "黑闪",
       "file": "黑闪.aimplbundle",
@@ -74,12 +68,6 @@
       "description": "换句使用「青山入黛」，换字使用「月照清溪」。"
     },
     {
-      "id": "golden-flow",
-      "name": "流光跃金",
-      "file": "流光跃金.aimplbundle",
-      "description": "换句使用「蝶引流光」，换字使用「星芒共鸣」。"
-    },
-    {
       "id": "century-of-harmony",
       "name": "百年好合",
       "file": "百年好合.aimplbundle",
@@ -90,6 +78,24 @@
       "name": "花月成双",
       "file": "花月成双.aimplbundle",
       "description": "换句使用「双扇邀月」，换字使用「花绽月明」。"
+    },
+    {
+      "id": "mountain-and-river-song",
+      "name": "山河行歌",
+      "file": "山河行歌.aimplbundle",
+      "description": "换句使用「长风万里」，换字使用「阶锦流韵」。"
+    },
+    {
+      "id": "golden-flow",
+      "name": "流光协奏",
+      "file": "流光协奏.aimplbundle",
+      "description": "换句使用「蝶引流光」，换字使用「星芒共鸣」。"
+    },
+    {
+      "id": "candlelight-asks-the-moon",
+      "name": "烛影问月",
+      "file": "烛影问月.aimplbundle",
+      "description": "换句使用「圆缺寄愿」，换字使用「千丝绾结」。"
     }
   ]
 }

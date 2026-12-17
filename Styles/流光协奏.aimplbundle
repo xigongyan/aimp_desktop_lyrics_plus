@@ -2,7 +2,7 @@
   "format": "AIMP-LYRIC-BUNDLE",
   "version": 1,
   "style": {
-    "name": "流光跃金",
+    "name": "流光协奏",
     "font": "华文行楷",
     "font_face": "常规",
     "font_weight": 400,
@@ -109,7 +109,7 @@
     {
       "kind": "display",
       "id": "liuguangyuejin.display.butterfly-gold-v2",
-      "name": "流光跃金 · 蝶引流光",
+      "name": "流光协奏 · 蝶引流光",
       "translation_key": "-",
       "duration_ms": 340,
       "layout": "single",
@@ -130,7 +130,7 @@
     {
       "kind": "reveal",
       "id": "liuguangyuejin.reveal.star-resonance-v2",
-      "name": "流光跃金 · 星芒共鸣",
+      "name": "流光协奏 · 星芒共鸣",
       "translation_key": "-",
       "mask": "linear",
       "dx": 1,
