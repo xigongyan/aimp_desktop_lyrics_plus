@@ -56,7 +56,7 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v2.0.3] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.0.4] Desktop lyrics overlay.";
     default:
         return nullptr;
     }
@@ -864,7 +864,7 @@ bool AimpLyricPlugin::ReplaceSongStyles(SongStyles styles, const EffectRegistry*
     return true;
 }
 
-std::vector<SongEntry> AimpLyricPlugin::ListSongs() const {
+std::vector<SongEntry> AimpLyricPlugin::ListSongs(bool qualify_duplicate_labels) const {
     using Microsoft::WRL::ComPtr;
     std::map<std::wstring, SongEntry> songs;
     const auto add = [&](SongEntry song) {
@@ -881,7 +881,7 @@ std::vector<SongEntry> AimpLyricPlugin::ListSongs() const {
         std::stable_sort(sorted.begin(), sorted.end(), [](const SongEntry& a, const SongEntry& b) {
             return CompareStringOrdinal(a.label.c_str(), -1, b.label.c_str(), -1, TRUE) == CSTR_LESS_THAN;
         });
-        for (size_t start = 0; start < sorted.size();) {
+        for (size_t start = 0; qualify_duplicate_labels && start < sorted.size();) {
             size_t end = start + 1;
             while (end < sorted.size() && CompareStringOrdinal(sorted[start].label.c_str(), -1,
                     sorted[end].label.c_str(), -1, TRUE) == CSTR_EQUAL)

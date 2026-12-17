@@ -64,7 +64,7 @@ public:
     std::wstring ActiveStyleName() const;
     void SetBaseTheme(const LyricTheme& theme);
     bool ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects = nullptr);
-    std::vector<SongEntry> ListSongs() const;
+    std::vector<SongEntry> ListSongs(bool qualify_duplicate_labels = true) const;
     LyricData LoadSectionLyrics(const std::wstring& song);
     LyricSections LoadSongSectionsForEdit(const std::wstring& song) const;
     SongSectionWriteResult SaveSongSections(const std::wstring& song, const LyricSections& sections);

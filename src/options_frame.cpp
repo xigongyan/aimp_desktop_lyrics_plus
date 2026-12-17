@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <string_view>
+#include <sstream>
+#include <iomanip>
 #include <cstdlib>
 
 // Preset color schemes, sourced from the Corel TecColors .fill presets.
@@ -31,7 +33,8 @@ constexpr UINT_PTR kSongStyleDropSubclass = 1;
 
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
-    DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections
+    DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections,
+    ExportBundleReference, SavedStyleCount
 };
 
 struct SongStyleCaption {
@@ -45,8 +48,50 @@ constexpr SongStyleCaption kSongCaptions[] = {
     {L"DeleteSavedStyle", L"Delete"}, {L"ImportStyle", L"Import"},
     {L"ExportStyle", L"Export"}, {L"DefaultSongStyle", L"Default style"}, {},
     {L"SearchSong", L"Music"}, {}, {L"RefreshSongs", L"Refresh"},
-    {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"}
+    {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"},
+    {L"ExportBundleReference", L"Export Bundle Reference"}, {}
 };
+
+constexpr UINT_PTR kSavedStyleCountSubclass = 1;
+
+LRESULT CALLBACK SavedStyleCountProc(HWND window, UINT message, WPARAM wp,
+                                    LPARAM lp, UINT_PTR subclass, DWORD_PTR count) {
+    if (message == WM_NCDESTROY)
+        RemoveWindowSubclass(window, SavedStyleCountProc, subclass);
+    if (message != WM_PAINT)
+        return DefSubclassProc(window, message, wp, lp);
+
+    const auto label = std::to_wstring(count);
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(window, &paint);
+    RECT client{};
+    GetClientRect(window, &client);
+    FillRect(dc, &client, GetSysColorBrush(COLOR_BTNFACE));
+    const int saved = SaveDC(dc);
+    if (saved) {
+        auto font = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
+        SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+        SIZE text_size{};
+        GetTextExtentPoint32W(dc, label.c_str(), static_cast<int>(label.size()), &text_size);
+        const LONG height = client.bottom * 5 / 6;
+        const LONG width = std::min(client.right, std::max(height, text_size.cx + height / 3));
+        RECT badge{(client.right - width) / 2, (client.bottom - height) / 2, 0, 0};
+        badge.right = badge.left + width;
+        badge.bottom = badge.top + height;
+        SelectObject(dc, GetStockObject(DC_PEN));
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SetDCPenColor(dc, GetSysColor(COLOR_BTNSHADOW));
+        SetDCBrushColor(dc, GetSysColor(COLOR_BTNFACE));
+        RoundRect(dc, badge.left, badge.top, badge.right, badge.bottom, height, height);
+        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+        SetBkMode(dc, TRANSPARENT);
+        DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &badge,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        RestoreDC(dc, saved);
+    }
+    EndPaint(window, &paint);
+    return 0;
+}
 
 int SelectedItem(IAIMPUIWinControl* control) {
     int index = -1;
@@ -757,6 +802,12 @@ void OptionsFrame::RefreshSongStyles() {
     const auto& styles = m_plugin->GetSongStyles();
     m_style_names.clear();
     for (const auto& entry : styles.themes) m_style_names.push_back(entry.first);
+    if (auto* badge = m_song_style_controls[SavedStyleCount]) {
+        if (const HWND window = badge->GetHandle()) {
+            SetWindowSubclass(window, SavedStyleCountProc, kSavedStyleCountSubclass, m_style_names.size());
+            InvalidateRect(window, nullptr, FALSE);
+        }
+    }
     const auto index_of = [&](const std::wstring& name) {
         const auto found = std::find(m_style_names.begin(), m_style_names.end(), name);
         return found == m_style_names.end() ? -1 : static_cast<int>(found - m_style_names.begin());
@@ -934,6 +985,10 @@ void OptionsFrame::RunSongStyleAction(int action) {
         SearchSongs(action == RefreshSongs);
         return;
     }
+    if (action == ExportBundleReference) {
+        ExportStyleReference(owner);
+        return;
+    }
     if (action == SaveStyle) {
         IAIMPString* value = nullptr;
         if (auto* edit = m_song_style_controls[StyleName])
@@ -1050,6 +1105,61 @@ void OptionsFrame::RunSongStyleAction(int action) {
     const bool saved = standalone ? ExportSongStyle(path, name, theme) :
         ExportSongStyleBundle(path, name, theme, effects.Dependencies(theme.display_mode, theme.glyph_reveal));
     if (!saved) error(L"StyleExportFailed", L"Could not write the style file.");
+}
+
+void OptionsFrame::ExportStyleReference(HWND owner) {
+    const auto title = Tr(L"StyleBundleReferenceTitle", L"Style Bundle Reference");
+    wchar_t path[32768] = {};
+    wcscpy_s(path, (title + L".txt").c_str());
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrTitle = title.c_str();
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+    dialog.lpstrFilter = L"Text files (*.txt)\0*.txt\0\0";
+    dialog.lpstrDefExt = L"txt";
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
+    if (!GetSaveFileNameW(&dialog)) return;
+
+    const auto& styles = m_plugin->GetSongStyles();
+    std::map<std::wstring, std::vector<std::wstring>> songs_by_style;
+    if (!styles.assignments.empty()) {
+        for (const auto& song : m_plugin->ListSongs(false)) {
+            const auto assignment = styles.assignments.find(song.id);
+            if (assignment == styles.assignments.end() || styles.themes.find(assignment->second) == styles.themes.end())
+                continue;
+            const auto file_label = MakeSongEntry(song.id).label;
+            auto label = song.label;
+            if (label == song.id || (label == file_label && song.id.find(L"://") != std::wstring::npos))
+                label = Tr(L"SongReferenceUnknownTitle", L"Unknown song");
+            songs_by_style[assignment->second].push_back(TrimStyleText(std::move(label)));
+        }
+    }
+
+    std::wostringstream report;
+    const auto songs_label = Tr(L"BundleReferenceSongs", L"Assigned songs");
+    const auto environment_label = Tr(L"BundleReferenceEnvironment", L"Requirements");
+    const auto font_label = Tr(L"GroupFont", L"Font");
+    if (styles.themes.empty()) report << L"{}\r\n";
+    for (const auto& [name, theme] : styles.themes) {
+        report << std::quoted(TrimStyleText(name)) << L":\r\n"
+               << L"  " << songs_label << L":";
+        const auto songs = songs_by_style.find(name);
+        if (songs == songs_by_style.end()) {
+            report << L" []\r\n";
+        } else {
+            report << L"\r\n";
+            for (const auto& song : songs->second)
+                report << L"    - " << std::quoted(song) << L"\r\n";
+        }
+        report << L"  " << environment_label << L":\r\n"
+               << L"    " << font_label << L": " << std::quoted(TrimStyleText(theme.font_name)) << L"\r\n";
+    }
+    if (!ExportStyleReferenceText(path, report.str())) {
+        const auto error = Tr(L"StyleReferenceExportFailed", L"Could not write the reference text file.");
+        MessageBoxW(owner, error.c_str(), title.c_str(), MB_OK | MB_ICONERROR);
+    }
 }
 
 void OptionsFrame::ImportSongStyles(HWND owner) {
@@ -1431,6 +1541,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (add_row(m_tab_song_styles, L"saved_song_styles", 28, 8, &profile_row, 442)) {
         add_song_control(profile_row, SavedLabel, IID_IAIMPUILabel, 98, false);
         add_song_control(profile_row, SavedStyle, IID_IAIMPUIComboBox, 245, true);
+        add_song_control(profile_row, SavedStyleCount, IID_IAIMPUIPanel, 38, false);
         profile_row->Release();
     }
     if (add_row(m_tab_song_styles, L"style_commands", 28, 4, &profile_row, 442)) {
@@ -1459,6 +1570,11 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 98, false);
         add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 245, true);
         add_song_control(profile_row, EditSections, IID_IAIMPUIButton, song_action_width, true);
+        profile_row->Release();
+    }
+
+    if (add_row(m_tab_song_styles, L"style_reference_export", 28, 8, &profile_row, 442)) {
+        add_song_control(profile_row, ExportBundleReference, IID_IAIMPUIButton, 170, true);
         profile_row->Release();
     }
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.4]
+
+- Export the Song Styles reference as a readable YAML-formatted text file. Each style lists its explicitly assigned songs and required font family.
+- Show the number of saved styles beside the style picker and update it after saving, importing, or deleting styles.
+- Refresh the downloadable style catalog with 六出飞花, 星河共引, 月明星汐, 百年好合, 花月成双, 山河行歌, 流光协奏, and 烛影问月, and update the default effects for 黑闪.
+
 ## [v2.0.3]
 
 - Load the song picker on first opening the plugin settings, streamline the section editor, and show saved settings in a table with column headers.

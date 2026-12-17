@@ -29,6 +29,8 @@ bool DecodeLyricSections(const std::wstring& text, LyricSections& sections);
 bool ExportLyricSections(const wchar_t* path, const LyricSections& sections);
 bool ImportLyricSections(const wchar_t* path, LyricSections& sections);
 
+bool ExportStyleReferenceText(const wchar_t* path, const std::wstring& text);
+
 bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme);
 bool ImportSongStyle(const wchar_t* path, std::wstring& name, LyricTheme& theme);
 

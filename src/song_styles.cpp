@@ -1,4 +1,5 @@
 #include "song_styles.h"
+#include <limits>
 #include "style_package_json.h"
 
 #include <algorithm>
@@ -235,10 +236,11 @@ std::wstring EncodeStyle(const std::wstring& name, const LyricTheme& theme) {
     return out.str();
 }
 
-bool WriteStyleText(const wchar_t* path, const std::wstring& text) {
+bool WriteStyleText(const wchar_t* path, const std::wstring& text, int max_bytes = kMaxShareBytes) {
+    if (text.size() > static_cast<size_t>(max_bytes)) return false;
     const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
         text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    if (!bytes || bytes > kMaxShareBytes) return false;
+    if (!bytes || bytes > max_bytes) return false;
     std::string utf8(bytes, '\0');
     if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
         static_cast<int>(text.size()), utf8.data(), bytes, nullptr, nullptr)) return false;
@@ -301,6 +303,10 @@ bool ImportLyricSections(const wchar_t* path, LyricSections& sections) {
     std::wstring text;
     return ReadStyleText(path, text) && DecodeLyricSections(text, sections);
 }
+bool ExportStyleReferenceText(const wchar_t* path, const std::wstring& text) {
+    return WriteStyleText(path, L"\uFEFF" + text, (std::numeric_limits<int>::max)());
+}
+
 bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme) {
     std::wstring json;
     return EncodeStylePackageJson(EncodeStyle(name, theme), nullptr, json) && WriteStyleText(path, json);
