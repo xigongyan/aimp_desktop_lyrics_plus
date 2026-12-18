@@ -77,6 +77,10 @@ private:
     void ReleaseSongStyleControls();
     void RunSongStyleAction(int action);
     void ExportStyleReference(HWND owner);
+    void CreateBundleAnalysisTable(IAIMPUIWinControl* host);
+    void LocalizeBundleAnalysisTable();
+    void OpenBundleAnalysis();
+    void AnalyzeBundles(const std::vector<std::filesystem::path>& paths);
     void ImportSongStyles(HWND owner);
     void ImportSongStyleFiles(HWND owner, std::vector<std::filesystem::path> paths);
     static LRESULT CALLBACK SongStyleDropProc(HWND window, UINT message, WPARAM wp,
@@ -128,6 +132,12 @@ private:
     IAIMPUITabSheet*    m_tab_window = nullptr;
     IAIMPUITabSheet*    m_tab_styles = nullptr;
     IAIMPUITabSheet*    m_tab_song_styles = nullptr;
+    IAIMPUITabSheet*    m_tab_bundle_analysis = nullptr;
+    IAIMPUILabel* m_bundle_analysis_hint = nullptr;
+    IAIMPUIWinControl* m_bundle_analysis_open = nullptr;
+    HWND m_bundle_analysis_results = nullptr;
+    HWND m_bundle_analysis_drop_window = nullptr;
+    ChangeEvents m_bundle_analysis_open_events;
     IAIMPUIWinControl* m_song_style_drop_zone = nullptr;
     IAIMPUILabel* m_song_style_drop_label = nullptr;
     HWND m_song_style_drop_window = nullptr;

@@ -30,6 +30,7 @@ const int kLyricPresetCount = 6;
 
 namespace {
 constexpr UINT_PTR kSongStyleDropSubclass = 1;
+constexpr UINT_PTR kBundleAnalysisDropSubclass = 2;
 
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
@@ -745,6 +746,22 @@ void OptionsFrame::UpdateEffectsEnabled() {
 }
 
 void OptionsFrame::ReleaseSongStyleControls() {
+    if (m_bundle_analysis_drop_window) {
+        DragAcceptFiles(m_bundle_analysis_drop_window, FALSE);
+        RemoveWindowSubclass(m_bundle_analysis_drop_window, SongStyleDropProc, kBundleAnalysisDropSubclass);
+        m_bundle_analysis_drop_window = nullptr;
+    }
+    const auto release = [](auto*& control) {
+        if (control) control->Release();
+        control = nullptr;
+    };
+    if (m_bundle_analysis_results && IsWindow(m_bundle_analysis_results))
+        DestroyWindow(m_bundle_analysis_results);
+    m_bundle_analysis_results = nullptr;
+    release(m_bundle_analysis_open);
+    release(m_bundle_analysis_hint);
+    release(m_tab_bundle_analysis);
+    m_bundle_analysis_open_events.cb = {};
     if (m_song_style_drop_window) {
         DragAcceptFiles(m_song_style_drop_window, FALSE);
         RemoveWindowSubclass(m_song_style_drop_window, SongStyleDropProc, kSongStyleDropSubclass);
@@ -768,7 +785,7 @@ void OptionsFrame::ReleaseSongStyleControls() {
 }
 
 void OptionsFrame::LocalizeSongStyles() {
-    const auto caption = [&](IAIMPUIWinControl* control, int prop,
+    const auto caption = [&](IAIMPUIControl* control, int prop,
                              const wchar_t* key, const wchar_t* english) {
         if (!control) return;
         auto* text = S(Tr(key, english).c_str());
@@ -776,6 +793,11 @@ void OptionsFrame::LocalizeSongStyles() {
         text->Release();
     };
     caption(m_tab_song_styles, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabSongStyles", L"Song Styles");
+    caption(m_tab_bundle_analysis, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabBundleAnalysis", L"Bundle Check");
+    caption(m_bundle_analysis_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundleAnalysisDropHint",
+            L"Drop lyric bundles here to check fonts and effects");
+    caption(m_bundle_analysis_open, AIMPUI_BUTTON_PROPID_CAPTION, L"BundleAnalysisOpen", L"Open File...");
+    LocalizeBundleAnalysisTable();
     if (m_song_style_drop_label) {
         auto* text = S(Tr(L"StyleImportDropHint", L"Drop lyric style and effect files here").c_str());
         m_song_style_drop_label->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
@@ -1205,8 +1227,10 @@ void OptionsFrame::ImportSongStyles(HWND owner) {
 LRESULT CALLBACK OptionsFrame::SongStyleDropProc(HWND window, UINT message, WPARAM wp,
                                                  LPARAM lp, UINT_PTR subclass, DWORD_PTR context) {
     auto* frame = reinterpret_cast<OptionsFrame*>(context);
+    const bool analysis = subclass == kBundleAnalysisDropSubclass;
     if (message == WM_NCDESTROY) {
-        frame->m_song_style_drop_window = nullptr;
+        auto& drop_window = analysis ? frame->m_bundle_analysis_drop_window : frame->m_song_style_drop_window;
+        drop_window = nullptr;
         RemoveWindowSubclass(window, SongStyleDropProc, subclass);
     } else if (message == WM_DROPFILES) {
         const auto drop = reinterpret_cast<HDROP>(wp);
@@ -1225,7 +1249,10 @@ LRESULT CALLBACK OptionsFrame::SongStyleDropProc(HWND window, UINT message, WPAR
         DragFinish(drop);
         if (!paths.empty()) {
             frame->AddRef();
-            frame->ImportSongStyleFiles(GetAncestor(window, GA_ROOT), std::move(paths));
+            if (analysis)
+                frame->AnalyzeBundles(paths);
+            else
+                frame->ImportSongStyleFiles(GetAncestor(window, GA_ROOT), std::move(paths));
             frame->Release();
         }
         return 0;
@@ -1454,6 +1481,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (!add_tab(L"TabWindow", L"Window", &m_tab_window) ||
         !add_tab(L"TabStyles", L"Styles", &m_tab_styles) ||
         !add_tab(L"TabSongStyles", L"Song Styles", &m_tab_song_styles) ||
+        !add_tab(L"TabBundleAnalysis", L"Bundle Check", &m_tab_bundle_analysis) ||
         !add_tab(L"TabAbout", L"About", &m_tab_about)) {
         DestroyFrame();
         return nullptr;
@@ -1596,6 +1624,48 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
                 m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
             }
         }
+    }
+
+    IAIMPUIWinControl* analysis_row = nullptr;
+    if (auto* zone = add_row(m_tab_bundle_analysis, L"bundle_analysis_drop", 56, 8, &analysis_row, 442)) {
+        const HWND window = zone->GetHandle();
+        if (window && SetWindowSubclass(window, SongStyleDropProc, kBundleAnalysisDropSubclass,
+                                        reinterpret_cast<DWORD_PTR>(this))) {
+            m_bundle_analysis_drop_window = window;
+            DragAcceptFiles(window, TRUE);
+        }
+        zone->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
+        auto* name = S(L"bundle_analysis_hint");
+        m_ui_svc->CreateControl(m_form, zone, name, nullptr, IID_IAIMPUILabel,
+                                reinterpret_cast<void**>(&m_bundle_analysis_hint));
+        name->Release();
+        if (m_bundle_analysis_hint) {
+            fill_ctl(m_bundle_analysis_hint, 8, 8);
+            m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGN, AIMPUI_ALIGN_CENTER);
+            m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+            m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
+        }
+        analysis_row->Release();
+    }
+    if (add_row(m_tab_bundle_analysis, L"bundle_analysis_commands", 28, 6, &analysis_row, 442)) {
+        auto* name = S(L"bundle_analysis_open");
+        m_bundle_analysis_open_events.cb = [this](IUnknown*) { OpenBundleAnalysis(); };
+        m_ui_svc->CreateControl(m_form, analysis_row, name, &m_bundle_analysis_open_events, IID_IAIMPUIButton,
+                                reinterpret_cast<void**>(&m_bundle_analysis_open));
+        name->Release();
+        if (m_bundle_analysis_open) left_ctl(m_bundle_analysis_open, 100, 24, 5, 1);
+        analysis_row->Release();
+    }
+    auto* analysis_results_id = S(L"bundle_analysis_results");
+    IAIMPUIWinControl* analysis_results_host = nullptr;
+    m_ui_svc->CreateControl(m_form, m_tab_bundle_analysis, analysis_results_id, nullptr, IID_IAIMPUIPanel,
+                            reinterpret_cast<void**>(&analysis_results_host));
+    analysis_results_id->Release();
+    if (analysis_results_host) {
+        fill_ctl(analysis_results_host, 6, 6, 6);
+        analysis_results_host->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, 0);
+        CreateBundleAnalysisTable(analysis_results_host);
+        analysis_results_host->Release();
     }
 
     // ---- Font Group ----

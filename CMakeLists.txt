@@ -105,6 +105,7 @@ add_library(aimp_desktop_lyrics_plus SHARED
     src/song_section_tag.cpp
     src/song_section_tag.h
     src/options_frame.cpp
+    src/options_bundle_analysis.cpp
     src/options_frame.h
     src/section_dialog.cpp
     src/section_dialog.h

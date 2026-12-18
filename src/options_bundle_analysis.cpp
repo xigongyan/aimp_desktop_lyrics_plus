@@ -1,0 +1,240 @@
+#include "options_frame.h"
+
+#include <algorithm>
+#include <array>
+#include <commctrl.h>
+#include <commdlg.h>
+#include <wrl/client.h>
+
+namespace {
+
+constexpr UINT_PTR kBundleTableSubclass = 1;
+
+enum class RequirementStatus { Installed, Bundled, Missing, Unknown, Unreadable };
+
+struct Requirement {
+    std::wstring item;
+    std::wstring name;
+    RequirementStatus status = RequirementStatus::Unknown;
+};
+
+struct BundleReport {
+    std::wstring heading;
+    std::vector<Requirement> rows;
+    size_t missing_count = 0;
+};
+
+void ResizeTable(HWND list, int width, int height) {
+    const int available = std::max(0, width - GetSystemMetrics(SM_CXVSCROLL) - 4);
+    const int item = available / 5;
+    const int status = available / 4;
+    MoveWindow(list, 0, 0, width, height, TRUE);
+    ListView_SetColumnWidth(list, 0, item);
+    ListView_SetColumnWidth(list, 1, available - item - status);
+    ListView_SetColumnWidth(list, 2, status);
+}
+
+LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
+                                 UINT_PTR subclass, DWORD_PTR context) {
+    const auto list = reinterpret_cast<HWND>(context);
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(host, BundleTableProc, subclass);
+    } else if (message == WM_SIZE && IsWindow(list)) {
+        RECT bounds{};
+        GetClientRect(host, &bounds);
+        ResizeTable(list, bounds.right, bounds.bottom);
+    } else if (message == WM_NOTIFY) {
+        const auto* notification = reinterpret_cast<const NMHDR*>(lp);
+        if (notification->hwndFrom == list && notification->code == NM_CUSTOMDRAW) {
+            auto* draw = reinterpret_cast<NMLVCUSTOMDRAW*>(lp);
+            switch (draw->nmcd.dwDrawStage) {
+            case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
+            case CDDS_ITEMPREPAINT: return CDRF_NOTIFYSUBITEMDRAW;
+            case CDDS_ITEMPREPAINT | CDDS_SUBITEM:
+                if (draw->iSubItem != 2 || draw->dwItemType != LVCDI_ITEM ||
+                    (draw->nmcd.uItemState & CDIS_SELECTED))
+                    break;
+                if (const auto status = static_cast<RequirementStatus>(draw->nmcd.lItemlParam);
+                    status == RequirementStatus::Missing || status == RequirementStatus::Unreadable) {
+                    const auto bg = ListView_GetBkColor(list);
+                    const bool dark = GetRValue(bg) + GetGValue(bg) + GetBValue(bg) < 384;
+                    draw->clrText = dark ? RGB(255, 152, 152) : RGB(155, 22, 22);
+                    return CDRF_NEWFONT;
+                }
+                break;
+            }
+        }
+    }
+    return DefSubclassProc(host, message, wp, lp);
+}
+
+void AddRequirementRow(HWND list, int group, const Requirement& row, const std::wstring& status) {
+    LVITEMW item{};
+    item.mask = LVIF_TEXT | LVIF_PARAM;
+    item.iItem = ListView_GetItemCount(list);
+    item.pszText = const_cast<wchar_t*>(row.item.c_str());
+    item.lParam = static_cast<LPARAM>(row.status);
+    if (group >= 0) {
+        item.mask |= LVIF_GROUPID;
+        item.iGroupId = group;
+    }
+    const int index = static_cast<int>(SendMessageW(list, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item)));
+    if (index < 0) return;
+    LVITEMW cell{};
+    cell.iSubItem = 1;
+    cell.pszText = const_cast<wchar_t*>(row.name.c_str());
+    SendMessageW(list, LVM_SETITEMTEXTW, index, reinterpret_cast<LPARAM>(&cell));
+    cell.iSubItem = 2;
+    cell.pszText = const_cast<wchar_t*>(status.c_str());
+    SendMessageW(list, LVM_SETITEMTEXTW, index, reinterpret_cast<LPARAM>(&cell));
+}
+
+} // namespace
+
+void OptionsFrame::CreateBundleAnalysisTable(IAIMPUIWinControl* host_control) {
+    const HWND host = host_control->GetHandle();
+    if (!host) return;
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES};
+    InitCommonControlsEx(&controls);
+    const HWND list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+                                      WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT |
+                                      LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                                      0, 0, 0, 0, host, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!list) return;
+    const auto font = SendMessageW(host, WM_GETFONT, 0, 0);
+    if (font) SendMessageW(list, WM_SETFONT, font, FALSE);
+    ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_LABELTIP | LVS_EX_DOUBLEBUFFER);
+    for (int i = 0; i < 3; ++i) {
+        LVCOLUMNW column{};
+        column.mask = LVCF_WIDTH | LVCF_SUBITEM;
+        column.iSubItem = i;
+        SendMessageW(list, LVM_INSERTCOLUMNW, i, reinterpret_cast<LPARAM>(&column));
+    }
+    if (!SetWindowSubclass(host, BundleTableProc, kBundleTableSubclass, reinterpret_cast<DWORD_PTR>(list))) {
+        DestroyWindow(list);
+        return;
+    }
+    m_bundle_analysis_results = list;
+    RECT bounds{};
+    GetClientRect(host, &bounds);
+    ResizeTable(list, bounds.right, bounds.bottom);
+    LocalizeBundleAnalysisTable();
+}
+
+void OptionsFrame::LocalizeBundleAnalysisTable() {
+    if (!m_bundle_analysis_results || !IsWindow(m_bundle_analysis_results)) return;
+    const std::wstring titles[] = {
+        Tr(L"BundleAnalysisItemColumn", L"Item"),
+        Tr(L"BundleAnalysisNameColumn", L"Name"),
+        Tr(L"BundleAnalysisStatusColumn", L"Status")
+    };
+    for (int i = 0; i < static_cast<int>(std::size(titles)); ++i) {
+        LVCOLUMNW column{};
+        column.mask = LVCF_TEXT;
+        column.pszText = const_cast<wchar_t*>(titles[i].c_str());
+        SendMessageW(m_bundle_analysis_results, LVM_SETCOLUMNW, i, reinterpret_cast<LPARAM>(&column));
+    }
+}
+
+void OptionsFrame::OpenBundleAnalysis() {
+    wchar_t path[32768]{};
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = m_form ? m_form->GetHandle() : nullptr;
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+    dialog.lpstrFilter = L"AIMP Lyric Bundles and Styles\0*.aimplbundle;*.aimpbundle;*.aimplstyle\0\0";
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+    if (GetOpenFileNameW(&dialog)) AnalyzeBundles({std::filesystem::path(path)});
+}
+
+void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& paths) {
+    const HWND list = m_bundle_analysis_results;
+    if (!list || !IsWindow(list) || !m_lyrics || paths.empty()) return;
+
+    Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
+    if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                    reinterpret_cast<IUnknown**>(factory.GetAddressOf()))))
+        factory->GetSystemFontCollection(&fonts, TRUE);
+    const auto& registry = m_lyrics->GetEffects();
+    const std::array labels{
+        Tr(L"BundleAnalysisInstalled", L"Installed"),
+        Tr(L"BundleAnalysisBundled", L"Included in bundle"),
+        Tr(L"BundleAnalysisMissing", L"Missing"),
+        Tr(L"BundleAnalysisUnknown", L"Could not check"),
+        Tr(L"BundleAnalysisUnreadable", L"Unreadable")
+    };
+    const auto effect_status = [](const std::wstring& id, bool local, const auto& effects) {
+        if (local) return RequirementStatus::Installed;
+        const bool included = std::any_of(effects.begin(), effects.end(),
+            [&id](const auto& effect) { return effect.info.id == id; });
+        return included ? RequirementStatus::Bundled : RequirementStatus::Missing;
+    };
+
+    std::vector<BundleReport> reports;
+    reports.reserve(paths.size());
+    for (const auto& path : paths) {
+        std::wstring name;
+        LyricTheme theme;
+        EffectPack pack;
+        std::vector<Requirement> rows;
+        if (!ImportSongStyleBundle(path.c_str(), name, theme, pack)) {
+            rows.push_back({{}, Tr(L"BundleAnalysisReadFailed", L"Could not read this lyric bundle or style."),
+                            RequirementStatus::Unreadable});
+        } else {
+            UINT32 font_index = 0;
+            BOOL font_found = FALSE;
+            const bool font_checked = fonts &&
+                SUCCEEDED(fonts->FindFamilyName(theme.font_name.c_str(), &font_index, &font_found));
+            const auto font_status = !font_checked ? RequirementStatus::Unknown :
+                font_found ? RequirementStatus::Installed : RequirementStatus::Missing;
+            rows = {
+                {Tr(L"GroupFont", L"Font"), theme.font_name, font_status},
+                {Tr(L"BundleAnalysisTransition", L"Line transition"), theme.display_mode,
+                 effect_status(theme.display_mode, registry.Display(theme.display_mode).info.id == theme.display_mode,
+                               pack.displays)},
+                {Tr(L"BundleAnalysisReveal", L"Word reveal"), theme.glyph_reveal,
+                 effect_status(theme.glyph_reveal, registry.FindReveal(theme.glyph_reveal) != nullptr, pack.reveals)}
+            };
+        }
+
+        const auto first_present = std::stable_partition(rows.begin(), rows.end(),
+            [](const Requirement& row) { return row.status == RequirementStatus::Missing; });
+        const auto missing_count = static_cast<size_t>(first_present - rows.begin());
+        reports.push_back({TrimStyleText(path.filename().wstring()), std::move(rows), missing_count});
+    }
+    std::stable_partition(reports.begin(), reports.end(),
+        [](const BundleReport& report) { return report.missing_count != 0; });
+
+    SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(list);
+    ListView_RemoveAllGroups(list);
+    const bool grouped = ListView_EnableGroupView(list, TRUE) != -1;
+    int next_group = 0;
+    for (auto& report : reports) {
+        auto& heading = report.heading;
+        const auto missing_count = report.missing_count;
+        if (missing_count) {
+            auto summary = Tr(L"BundleAnalysisMissingCount", L"%d missing");
+            if (const auto number = summary.find(L"%d"); number != std::wstring::npos)
+                summary.replace(number, 2, std::to_wstring(missing_count));
+            heading += L"  \u00B7  " + summary;
+        }
+        int group = -1;
+        if (grouped) {
+            LVGROUP info{};
+            info.cbSize = sizeof(info);
+            info.mask = LVGF_HEADER | LVGF_GROUPID;
+            info.pszHeader = heading.data();
+            info.iGroupId = next_group++;
+            if (ListView_InsertGroup(list, -1, &info) != -1) group = info.iGroupId;
+        }
+        if (group < 0) AddRequirementRow(list, -1, {{}, heading}, {});
+        for (const auto& row : report.rows)
+            AddRequirementRow(list, group, row, labels[static_cast<size_t>(row.status)]);
+    }
+    SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    if (ListView_GetItemCount(list)) ListView_EnsureVisible(list, 0, FALSE);
+    RedrawWindow(list, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
