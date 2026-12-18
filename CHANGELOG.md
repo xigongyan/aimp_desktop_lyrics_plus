@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.5]
+
+- Add a Bundle Check page for dropped or opened lyric bundles. It checks installed fonts and required effects, groups results by bundle, and shows missing requirements first.
+- Reuse text layouts and glyph outlines on demand, separate playback from rendering responsibilities, and add fixed-time rendering tests to the build.
+- Allow radial lyric reveals to use distance-based previews before the lyric is sung.
+- Add six downloadable styles to the catalog: 凤舞流霞, 初见如昔, 晴空随想曲, 盈盈一水, 终抵群星, and 雁引归心.
+
 ## [v2.0.4]
 
 - Export the Song Styles reference as a readable YAML-formatted text file. Each style lists its explicitly assigned songs and required font family.

@@ -1,6 +1,6 @@
 # AIMP Desktop Lyrics Plus
 
-Текущая версия **v2.0.4**
+Текущая версия **v2.0.5**
 
 [English](README.md) | [简体中文](README_zh-CN.md) | Русский
 
