@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [v2.0.6]
+
+- Preview lyric bundles directly on the Bundle Check page using looped sample lyrics. The preview uses an independent renderer and does not change playback or import the bundle.
+- Place the font size control next to the font picker and remove the scrollbar from the Lyric Styles page.
+- Show the number of saved styles in the Song Styles label.
+- Add a bundle authoring explanation, a link to the authoring guide, and a disclaimer to the About page.
+
 ## [v2.0.5]
 
 - Add a Bundle Check page for dropped or opened lyric bundles. It checks installed fonts and required effects, groups results by bundle, and shows missing requirements first.
