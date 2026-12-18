@@ -135,7 +135,8 @@ bool ReadReveal(std::wistream& in, RevealEffect& effect) {
         in >> marker;
     }
     if (marker == L"ahead1") {
-        if (effect.mask != RevealMask::Fade || effect.script.Empty() ||
+        if ((effect.mask != RevealMask::Fade && effect.mask != RevealMask::Radial) ||
+            effect.script.Empty() ||
             !(in >> effect.preview_distance) || !InRange(effect.preview_distance, 1, 8) ||
             !effect.preview_script.Read(in) || effect.preview_script.Empty()) return false;
         if ((in >> std::ws).eof()) return true;

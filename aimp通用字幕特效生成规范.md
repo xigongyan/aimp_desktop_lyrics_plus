@@ -43,7 +43,7 @@
 | accent | 0 到 1。非零仅用于方向 1、0 的 linear |
 | radius、solid | 0.5 到 2 与 0.05 到 0.95，用于径向扩散 |
 
-progress_script 为最多 64 条指令的后缀表达式。t 是进度，支持数字、+、-、*、min、max、> 和 sin。结果限制在 0 到 1。单字 clip 和 step 不支持该字段。带进度脚本的 fade 可选 preview 对象，包含 distance（1 到 8 个字宽）和 script，此时 t 为前沿接近程度。
+progress_script 为最多 64 条指令的后缀表达式。t 是进度，支持数字、+、-、*、min、max、> 和 sin。结果限制在 0 到 1。单字 clip 和 step 不支持该字段。带进度脚本的 fade 和 radial 可选 preview 对象，包含 distance（1 到 8 个字宽）和 script，此时 t 为前沿接近程度。radial 的预亮脚本返回径向亮区的扩张进度。
 
 lua_draw 是单行 Lua 绘制代码，与 particles 二选一。particles 包含 count、lifetime_ms、radius、velocity_x、velocity_y、hot_color、ash_color、centered、scripts。数量 1 到 64，寿命 40 到 4000 毫秒，半径 0.5 到 8，速度范围 -400 到 400，速度占位可填 0。颜色为六位十六进制字符串。centered 为布尔值。scripts 需含 x、y、scale、opacity、color 五段后缀表达式，额外输入 i（归一化粒子序号）和 r（稳定随机值）。
 

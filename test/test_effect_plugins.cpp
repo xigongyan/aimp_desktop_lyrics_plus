@@ -101,5 +101,22 @@ int main() {
     if (!RunEffectDrawScript(reverse_script, {}, commands) || commands.front().coordinates[1] != 3 ||
         !RunEffectDrawScript(reverse_script, {0.5f, 20.0f, 20.0f, 0, true}, commands) ||
         commands.front().coordinates[1] != -3) return 24;
+    const std::wstring preview_header = L"AIMP-LYRIC-EFFECTS-1\n"
+        L"reveal preview \"Preview\" - ";
+    const std::wstring preview_parameters = L" 1 0 0.10 0 0.975 0.74 ";
+    const std::wstring preview_scripts = L"script1 \"t\" ahead1 3 script1 \"t 0.5 *\"\n";
+    for (const auto* mask : {L"fade", L"radial"}) {
+        if (!EffectPack::Parse(preview_header + mask + preview_parameters + preview_scripts, particles) ||
+            !EffectPack::Parse(particles.Encode(), decoded) ||
+            decoded.reveals.front().mask != (std::wstring(mask) == L"fade" ? RevealMask::Fade : RevealMask::Radial) ||
+            decoded.reveals.front().preview_distance != 3 ||
+            decoded.reveals.front().preview_script.Evaluate(0.5f, 0.0f) != 0.25f)
+            return 25;
+    }
+    if (EffectPack::Parse(preview_header + L"linear" + preview_parameters + preview_scripts, decoded) ||
+        EffectPack::Parse(preview_header + L"radial" + preview_parameters + L"ahead1 3 script1 \"t\"\n", decoded) ||
+        EffectPack::Parse(preview_header + L"radial" + preview_parameters +
+                          L"script1 \"t\" ahead1 9 script1 \"t\"\n", decoded))
+        return 26;
     std::cout << "Built-in effects, legacy IDs, plugin round trip and validation passed.\n";
 }
