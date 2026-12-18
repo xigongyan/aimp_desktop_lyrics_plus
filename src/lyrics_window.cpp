@@ -45,7 +45,18 @@ LyricsWindow::~LyricsWindow() {
 static const wchar_t* kClassName = L"AimpLyricOverlayWindow";
 
 bool LyricsWindow::Create(int width, int height) {
+    return CreateWindowHost(width, height, nullptr);
+}
+
+bool LyricsWindow::CreatePreview(HWND parent) {
+    RECT bounds{};
+    if (!parent || !GetClientRect(parent, &bounds)) return false;
+    return CreateWindowHost((std::max)(1L, bounds.right), (std::max)(1L, bounds.bottom), parent);
+}
+
+bool LyricsWindow::CreateWindowHost(int width, int height, HWND preview_parent) {
     if (m_hwnd) return true;
+    m_embedded_preview = preview_parent != nullptr;
     m_width  = width;
     m_height = height;
 
@@ -62,6 +73,14 @@ bool LyricsWindow::Create(int width, int height) {
     wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);
+
+    if (m_embedded_preview) {
+        m_hwnd = CreateWindowExW(0, kClassName, L"", WS_CHILD,
+                                 0, 0, width, height, preview_parent, nullptr, inst, this);
+        if (m_hwnd && InitD2D()) return true;
+        Close();
+        return false;
+    }
 
     m_hwnd = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
@@ -385,8 +404,10 @@ LRESULT CALLBACK LyricsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     } else {
         self = reinterpret_cast<LyricsWindow*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
     }
-    if (self)
+    if (self) {
+        if (self->m_embedded_preview) return self->HandlePreviewMessage(hwnd, msg, wp, lp);
         return self->HandleMessage(msg, wp, lp);
+    }
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 

@@ -105,6 +105,8 @@ public:
     ~LyricsWindow();
 
     bool Create(int width, int height);
+    bool CreatePreview(HWND parent);
+    void StartPreview(int duration_ms);
     void Show();
     void Hide();
     void Close();
@@ -129,7 +131,9 @@ public:
     int PlaybackTimeForCue(int lyric_ms, bool previous);
 
     HWND Hwnd() const { return m_hwnd; }
-    bool IsVisible() const { return m_docked || m_floating_visible; }
+    bool IsVisible() const {
+        return m_embedded_preview ? m_hwnd && IsWindowVisible(m_hwnd) : m_docked || m_floating_visible;
+    }
     bool IsPinned() const { return m_pinned; }
     bool IsLocked() const { return m_locked; }
     bool IsShowTranslation() const { return m_show_translation; }
@@ -176,6 +180,8 @@ private:
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT HandlePreviewMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    bool CreateWindowHost(int width, int height, HWND preview_parent);
 
     bool InitD2D();
     bool InitDeviceContextBackend(ID2D1Factory1* factory);
@@ -203,6 +209,10 @@ private:
     bool HasPlaybackAnimation() const;
 
     HWND m_hwnd = nullptr;
+    bool m_embedded_preview = false;
+    int m_preview_duration_ms = 0;
+    ULONGLONG m_preview_epoch = 0;
+    int m_preview_position_ms = 0;
     int  m_width = 800, m_height = 120;
     float m_dpi_scale = 1.0f;
 

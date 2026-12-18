@@ -147,7 +147,7 @@ bool LyricsWindow::InitD2D() {
         // Keep the reference through the base interface.  Factory1 inherits
         // ID2D1Factory, so geometry creation and the 1.0 fallback share it.
         m_d2d_factory = static_cast<ID2D1Factory*>(factory1);
-        InitDeviceContextBackend(factory1);
+        if (!m_embedded_preview) InitDeviceContextBackend(factory1);
     } else {
         m_has_d2d11_runtime = false;
         hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED,
@@ -290,6 +290,23 @@ bool LyricsWindow::PresentFrame(const lyrics_render::FrameSurface& surface) {
     blend.BlendOp             = AC_SRC_OVER;
     blend.SourceConstantAlpha = 255;
     blend.AlphaFormat         = AC_SRC_ALPHA;
+
+    if (m_embedded_preview) {
+        const HRESULT result = target->EndDraw();
+        if (result == D2DERR_RECREATE_TARGET) return ResizeBuffer(w, h);
+        if (SUCCEEDED(result)) {
+            const HDC dc = GetDC(m_hwnd);
+            if (dc) {
+                const RECT bounds{0, 0, w, h};
+                const auto previous_color = SetDCBrushColor(dc, RGB(30, 32, 36));
+                FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+                SetDCBrushColor(dc, previous_color);
+                AlphaBlend(dc, 0, 0, w, h, m_buffer_dc, 0, 0, w, h, blend);
+                ReleaseDC(m_hwnd, dc);
+            }
+        }
+        return false;
+    }
 
     HDC screen_dc = GetDC(nullptr);
     POINT pt_src  = {0, 0};

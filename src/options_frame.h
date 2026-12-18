@@ -78,7 +78,11 @@ private:
     void RunSongStyleAction(int action);
     void ExportStyleReference(HWND owner);
     void CreateBundleAnalysisTable(IAIMPUIWinControl* host);
+    void DestroyBundleAnalysisTable();
     void LocalizeBundleAnalysisTable();
+    static LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
+                                           UINT_PTR subclass, DWORD_PTR context);
+    void PreviewBundle(size_t id);
     void OpenBundleAnalysis();
     void AnalyzeBundles(const std::vector<std::filesystem::path>& paths);
     void ImportSongStyles(HWND owner);
@@ -136,13 +140,18 @@ private:
     IAIMPUILabel* m_bundle_analysis_hint = nullptr;
     IAIMPUIWinControl* m_bundle_analysis_open = nullptr;
     HWND m_bundle_analysis_results = nullptr;
+    IAIMPUIWinControl* m_bundle_preview_panel = nullptr;
+    IAIMPUILabel* m_bundle_preview_hint = nullptr;
+    std::unique_ptr<LyricsWindow> m_bundle_preview;
+    std::vector<std::filesystem::path> m_bundle_preview_paths;
+    size_t m_bundle_preview_id = 0;
     HWND m_bundle_analysis_drop_window = nullptr;
     ChangeEvents m_bundle_analysis_open_events;
     IAIMPUIWinControl* m_song_style_drop_zone = nullptr;
     IAIMPUILabel* m_song_style_drop_label = nullptr;
     HWND m_song_style_drop_window = nullptr;
-    IAIMPUIWinControl* m_song_style_controls[18] = {};
-    ChangeEvents m_song_style_events[18];
+    IAIMPUIWinControl* m_song_style_controls[17] = {};
+    ChangeEvents m_song_style_events[17];
     std::vector<SongEntry> m_songs;
     std::vector<std::wstring> m_song_search_labels;
     std::vector<int> m_song_results;
@@ -151,7 +160,6 @@ private:
     bool m_refreshing_song_styles = false;
     LyricTheme m_editor_source;
     std::wstring m_editing_style;
-    IAIMPUIWinControl* m_styles_scroll = nullptr;
     IAIMPUIWinControl* m_lyric_display_group = nullptr;
     IAIMPUIWinControl* m_display_mode_label = nullptr;
     IAIMPUIWinControl* m_display_mode = nullptr;
@@ -202,7 +210,6 @@ private:
     bool m_refreshing_color_inputs = false;
     IAIMPUIWinControl* m_btn_font = nullptr;  // Button (font dialog)
     IAIMPUIWinControl* m_lbl_size = nullptr;  // Label ("Size")
-    IAIMPUIWinControl* m_row_size = nullptr;  // Panel (size label + spin)
     IAIMPUIWinControl* m_lbl_opacity = nullptr;      // Label ("Opacity")
     IAIMPUIWinControl* m_lbl_opacity_val = nullptr;  // Label ("60%")
     IAIMPUIWinControl* m_row_opacity = nullptr;      // Panel (opacity row)
@@ -225,6 +232,11 @@ private:
     IAIMPUIWinControl* m_gb_window_behavior = nullptr; // GroupBox (Window behavior)
     IAIMPUIWinControl* m_gb_about = nullptr; // GroupBox (acknowledgements)
     IAIMPUIWinControl* m_lbl_about = nullptr; // Label (acknowledgements)
+    IAIMPUIWinControl* m_gb_bundle_authoring = nullptr;
+    IAIMPUIWinControl* m_lbl_bundle_authoring = nullptr;
+    IAIMPUIWinControl* m_lbl_bundle_guide = nullptr;
+    IAIMPUIWinControl* m_gb_disclaimer = nullptr;
+    IAIMPUIWinControl* m_lbl_disclaimer = nullptr;
     IAIMPUIWinControl* m_row_footer = nullptr;  // Panel (footer links row)
     IAIMPUIWinControl* m_lbl_src   = nullptr;  // Label (Source Code link)
 

@@ -35,7 +35,7 @@ constexpr UINT_PTR kBundleAnalysisDropSubclass = 2;
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
     DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections,
-    ExportBundleReference, SavedStyleCount
+    ExportBundleReference
 };
 
 struct SongStyleCaption {
@@ -45,54 +45,13 @@ struct SongStyleCaption {
 
 constexpr SongStyleCaption kSongCaptions[] = {
     {L"SongStyleName", L"Style name"}, {L"SaveStyleAs", L"Save Current Style As"},
-    {L"SavedStyles", L"Saved styles"}, {}, {L"EditSavedStyle", L"Edit"},
+    {}, {}, {L"EditSavedStyle", L"Edit"},
     {L"DeleteSavedStyle", L"Delete"}, {L"ImportStyle", L"Import"},
     {L"ExportStyle", L"Export"}, {L"DefaultSongStyle", L"Default style"}, {},
     {L"SearchSong", L"Music"}, {}, {L"RefreshSongs", L"Refresh"},
     {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"},
-    {L"ExportBundleReference", L"Export Bundle Reference"}, {}
+    {L"ExportBundleReference", L"Export Bundle Reference"}
 };
-
-constexpr UINT_PTR kSavedStyleCountSubclass = 1;
-
-LRESULT CALLBACK SavedStyleCountProc(HWND window, UINT message, WPARAM wp,
-                                    LPARAM lp, UINT_PTR subclass, DWORD_PTR count) {
-    if (message == WM_NCDESTROY)
-        RemoveWindowSubclass(window, SavedStyleCountProc, subclass);
-    if (message != WM_PAINT)
-        return DefSubclassProc(window, message, wp, lp);
-
-    const auto label = std::to_wstring(count);
-    PAINTSTRUCT paint{};
-    HDC dc = BeginPaint(window, &paint);
-    RECT client{};
-    GetClientRect(window, &client);
-    FillRect(dc, &client, GetSysColorBrush(COLOR_BTNFACE));
-    const int saved = SaveDC(dc);
-    if (saved) {
-        auto font = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
-        SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
-        SIZE text_size{};
-        GetTextExtentPoint32W(dc, label.c_str(), static_cast<int>(label.size()), &text_size);
-        const LONG height = client.bottom * 5 / 6;
-        const LONG width = std::min(client.right, std::max(height, text_size.cx + height / 3));
-        RECT badge{(client.right - width) / 2, (client.bottom - height) / 2, 0, 0};
-        badge.right = badge.left + width;
-        badge.bottom = badge.top + height;
-        SelectObject(dc, GetStockObject(DC_PEN));
-        SelectObject(dc, GetStockObject(DC_BRUSH));
-        SetDCPenColor(dc, GetSysColor(COLOR_BTNSHADOW));
-        SetDCBrushColor(dc, GetSysColor(COLOR_BTNFACE));
-        RoundRect(dc, badge.left, badge.top, badge.right, badge.bottom, height, height);
-        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-        SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &badge,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        RestoreDC(dc, saved);
-    }
-    EndPaint(window, &paint);
-    return 0;
-}
 
 int SelectedItem(IAIMPUIWinControl* control) {
     int index = -1;
@@ -123,7 +82,7 @@ OptionsFrame::~OptionsFrame() {
     for (auto& edit : m_gradient_midpoints) rel((IUnknown**)&edit);
     m_background_color.ReleaseControls();
     rel((IUnknown**)&m_btn_font);
-    rel((IUnknown**)&m_lbl_size); rel((IUnknown**)&m_row_size);
+    rel((IUnknown**)&m_lbl_size);
     rel((IUnknown**)&m_lbl_opacity); rel((IUnknown**)&m_lbl_opacity_val); rel((IUnknown**)&m_row_opacity);
     rel((IUnknown**)&m_opacity_next);
     rel((IUnknown**)&m_lbl_opacity_next); rel((IUnknown**)&m_lbl_opacity_next_val); rel((IUnknown**)&m_row_opacity_next);
@@ -141,6 +100,11 @@ OptionsFrame::~OptionsFrame() {
     rel((IUnknown**)&m_gb_window_behavior);
     rel((IUnknown**)&m_gb_about);
     rel((IUnknown**)&m_lbl_about);
+    rel((IUnknown**)&m_lbl_bundle_guide);
+    rel((IUnknown**)&m_lbl_bundle_authoring);
+    rel((IUnknown**)&m_gb_bundle_authoring);
+    rel((IUnknown**)&m_lbl_disclaimer);
+    rel((IUnknown**)&m_gb_disclaimer);
     rel((IUnknown**)&m_row_footer);
     rel((IUnknown**)&m_lbl_src);
     rel((IUnknown**)&m_tab_window); rel((IUnknown**)&m_tab_styles);
@@ -158,7 +122,6 @@ OptionsFrame::~OptionsFrame() {
     for (auto*& control : m_glow_ranges) rel((IUnknown**)&control);
     rel((IUnknown**)&m_display_mode_label);
     rel((IUnknown**)&m_lyric_display_group);
-    rel((IUnknown**)&m_styles_scroll);
     ReleaseSongStyleControls();
     rel((IUnknown**)&m_tab_about); rel((IUnknown**)&m_page_control);
     if (m_form) { static_cast<IUnknown*>(m_form)->Release(); m_form = nullptr; }
@@ -755,9 +718,12 @@ void OptionsFrame::ReleaseSongStyleControls() {
         if (control) control->Release();
         control = nullptr;
     };
-    if (m_bundle_analysis_results && IsWindow(m_bundle_analysis_results))
-        DestroyWindow(m_bundle_analysis_results);
-    m_bundle_analysis_results = nullptr;
+    DestroyBundleAnalysisTable();
+    m_bundle_preview.reset();
+    m_bundle_preview_paths.clear();
+    m_bundle_preview_id = 0;
+    release(m_bundle_preview_hint);
+    release(m_bundle_preview_panel);
     release(m_bundle_analysis_open);
     release(m_bundle_analysis_hint);
     release(m_tab_bundle_analysis);
@@ -797,6 +763,8 @@ void OptionsFrame::LocalizeSongStyles() {
     caption(m_bundle_analysis_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundleAnalysisDropHint",
             L"Drop lyric bundles here to check fonts and effects");
     caption(m_bundle_analysis_open, AIMPUI_BUTTON_PROPID_CAPTION, L"BundleAnalysisOpen", L"Open File...");
+    caption(m_bundle_preview_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundlePreviewHint",
+            L"Select a bundle to preview sample lyrics");
     LocalizeBundleAnalysisTable();
     if (m_song_style_drop_label) {
         auto* text = S(Tr(L"StyleImportDropHint", L"Drop lyric style and effect files here").c_str());
@@ -808,7 +776,7 @@ void OptionsFrame::LocalizeSongStyles() {
         if (!info.key) continue;
         int prop = AIMPUI_BUTTON_PROPID_CAPTION;
         if (i == StyleName) prop = AIMPUI_EDIT_PROPID_TEXTHINT;
-        if (i == SavedLabel || i == DefaultLabel || i == SearchSongLabel || i == AssignmentLabel)
+        if (i == DefaultLabel || i == SearchSongLabel || i == AssignmentLabel)
             prop = AIMPUI_LABEL_PROPID_TEXT;
         caption(m_song_style_controls[i], prop, info.key, info.english);
     }
@@ -824,11 +792,13 @@ void OptionsFrame::RefreshSongStyles() {
     const auto& styles = m_plugin->GetSongStyles();
     m_style_names.clear();
     for (const auto& entry : styles.themes) m_style_names.push_back(entry.first);
-    if (auto* badge = m_song_style_controls[SavedStyleCount]) {
-        if (const HWND window = badge->GetHandle()) {
-            SetWindowSubclass(window, SavedStyleCountProc, kSavedStyleCountSubclass, m_style_names.size());
-            InvalidateRect(window, nullptr, FALSE);
-        }
+    if (auto* label = m_song_style_controls[SavedLabel]) {
+        auto caption = Tr(L"SavedStylesCount", L"Saved styles (%d)");
+        if (const auto number = caption.find(L"%d"); number != std::wstring::npos)
+            caption.replace(number, 2, std::to_wstring(m_style_names.size()));
+        auto* text = S(caption.c_str());
+        label->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
+        text->Release();
     }
     const auto index_of = [&](const std::wstring& name) {
         const auto found = std::find(m_style_names.begin(), m_style_names.end(), name);
@@ -1363,12 +1333,17 @@ void OptionsFrame::ImportSongStyleFiles(HWND owner, std::vector<std::filesystem:
 }
 
 static constexpr wchar_t kAboutSourceUrl[] = L"https://github.com/xigongyan/aimp_desktop_lyrics_plus";
+static constexpr wchar_t kBundleGuideUrl[] =
+    L"https://github.com/xigongyan/aimp_desktop_lyrics_plus/blob/master/aimp%E9%80%9A%E7%94%A8%E5%AD%97%E5%B9%95%E7%89%B9%E6%95%88%E7%94%9F%E6%88%90%E8%A7%84%E8%8C%83.md";
 
 void OptionsFrame::ApplyLocalization() {
     LocalizeSongStyles();
     auto set_caption = [&](IAIMPUIWinControl* ctl, int prop,
                            const wchar_t* key, const wchar_t* fb) {
-        if (ctl) ctl->SetValueAsObject(prop, S(Tr(key, fb).c_str()));
+        if (!ctl) return;
+        auto* text = S(Tr(key, fb).c_str());
+        ctl->SetValueAsObject(prop, text);
+        text->Release();
     };
     set_caption(m_tab_window, AIMPUI_TABSHEET_PROPID_CAPTION,
                 L"TabWindow", L"Window");
@@ -1387,6 +1362,22 @@ void OptionsFrame::ApplyLocalization() {
                 L"GroupWindowBehavior", L"Window Behavior");
     set_caption(m_gb_about, AIMPUI_GROUPBOX_PROPID_CAPTION,
                 L"GroupAcknowledgements", L"Acknowledgements");
+    set_caption(m_gb_bundle_authoring, AIMPUI_GROUPBOX_PROPID_CAPTION,
+                L"GroupBundleAuthoring", L"Lyric Bundle Authoring");
+    set_caption(m_lbl_bundle_authoring, AIMPUI_LABEL_PROPID_TEXT,
+                L"AboutBundleAuthoring",
+                L"The style library's lyric bundles and animated effects are generated primarily with AI. "
+                L"The plugin currently has no editor for drawing these effects by hand. "
+                L"Import a bundle to preview and adjust its style.");
+    set_caption(m_lbl_bundle_guide, AIMPUI_LABEL_PROPID_TEXT,
+                L"AboutBundleGuide", L"Read the Bundle Authoring Guide");
+    set_caption(m_gb_disclaimer, AIMPUI_GROUPBOX_PROPID_CAPTION,
+                L"GroupDisclaimer", L"Disclaimer");
+    set_caption(m_lbl_disclaimer, AIMPUI_LABEL_PROPID_TEXT,
+                L"AboutDisclaimer",
+                L"The plugin and sample bundles are provided as is, without warranty. "
+                L"Before using or sharing them, check the licenses for any fonts and assets involved. "
+                L"The project license describes the applicable limitations of liability.");
     if (m_lbl_size) m_lbl_size->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
         S(Tr(L"SizeLabel", L"Size").c_str()));
     if (m_lbl_opacity) m_lbl_opacity->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT,
@@ -1489,17 +1480,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     m_page_control->SetValueAsObject(AIMPUI_PAGECONTROL_PROPID_ACTIVE,
                                      m_tab_window);
 
-    IAIMPString* styles_scroll_id = S(L"styles_scroll");
-    hr = m_ui_svc->CreateControl(m_form, m_tab_styles, styles_scroll_id, nullptr,
-                                IID_IAIMPUIScrollBox, (void**)&m_styles_scroll);
-    styles_scroll_id->Release();
-    if (FAILED(hr) || !m_styles_scroll) {
-        DestroyFrame();
-        return nullptr;
-    }
-    m_styles_scroll->SetValueAsInt32(AIMPUI_SCROLLBOX_PROPID_BORDERS, 0);
-    fill_ctl(m_styles_scroll);
-
     // Let AIMP handle layout with ualTop and default margins
     auto add_gb = [&](IAIMPUIWinControl* parent_ctl, const wchar_t* key,
                       const wchar_t* fb,
@@ -1567,9 +1547,8 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     IAIMPUIWinControl* profile_row = nullptr;
     constexpr int song_action_width = 82;
     if (add_row(m_tab_song_styles, L"saved_song_styles", 28, 8, &profile_row, 442)) {
-        add_song_control(profile_row, SavedLabel, IID_IAIMPUILabel, 98, false);
-        add_song_control(profile_row, SavedStyle, IID_IAIMPUIComboBox, 245, true);
-        add_song_control(profile_row, SavedStyleCount, IID_IAIMPUIPanel, 38, false);
+        add_song_control(profile_row, SavedLabel, IID_IAIMPUILabel, 110, false);
+        add_song_control(profile_row, SavedStyle, IID_IAIMPUIComboBox, 233, true);
         profile_row->Release();
     }
     if (add_row(m_tab_song_styles, L"style_commands", 28, 4, &profile_row, 442)) {
@@ -1580,13 +1559,13 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         profile_row->Release();
     }
     if (add_row(m_tab_song_styles, L"default_song_style", 28, 10, &profile_row, 442)) {
-        add_song_control(profile_row, DefaultLabel, IID_IAIMPUILabel, 98, false);
-        add_song_control(profile_row, DefaultStyle, IID_IAIMPUIComboBox, 245, true);
+        add_song_control(profile_row, DefaultLabel, IID_IAIMPUILabel, 110, false);
+        add_song_control(profile_row, DefaultStyle, IID_IAIMPUIComboBox, 233, true);
         profile_row->Release();
     }
     if (add_row(m_tab_song_styles, L"song_search", 28, 8, &profile_row, 442)) {
-        add_song_control(profile_row, SearchSongLabel, IID_IAIMPUILabel, 98, false);
-        add_song_control(profile_row, SearchSong, IID_IAIMPUIComboBox, 245, true);
+        add_song_control(profile_row, SearchSongLabel, IID_IAIMPUILabel, 110, false);
+        add_song_control(profile_row, SearchSong, IID_IAIMPUIComboBox, 233, true);
         add_song_control(profile_row, RefreshSongs, IID_IAIMPUIButton, song_action_width, true);
         if (auto* combo = m_song_style_controls[SearchSong]) {
             combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_EDIT);
@@ -1595,8 +1574,8 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         profile_row->Release();
     }
     if (add_row(m_tab_song_styles, L"song_assignment", 28, 4, &profile_row, 442)) {
-        add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 98, false);
-        add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 245, true);
+        add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 110, false);
+        add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 233, true);
         add_song_control(profile_row, EditSections, IID_IAIMPUIButton, song_action_width, true);
         profile_row->Release();
     }
@@ -1656,6 +1635,19 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         if (m_bundle_analysis_open) left_ctl(m_bundle_analysis_open, 100, 24, 5, 1);
         analysis_row->Release();
     }
+    if (auto* panel = add_row(m_tab_bundle_analysis, L"bundle_preview", 108, 6, &m_bundle_preview_panel, 442)) {
+        panel->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
+        auto* name = S(L"bundle_preview_hint");
+        m_ui_svc->CreateControl(m_form, panel, name, nullptr, IID_IAIMPUILabel,
+                                reinterpret_cast<void**>(&m_bundle_preview_hint));
+        name->Release();
+        if (m_bundle_preview_hint) {
+            fill_ctl(m_bundle_preview_hint, 8, 8);
+            m_bundle_preview_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGN, AIMPUI_ALIGN_CENTER);
+            m_bundle_preview_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+            m_bundle_preview_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
+        }
+    }
     auto* analysis_results_id = S(L"bundle_analysis_results");
     IAIMPUIWinControl* analysis_results_host = nullptr;
     m_ui_svc->CreateControl(m_form, m_tab_bundle_analysis, analysis_results_id, nullptr, IID_IAIMPUIPanel,
@@ -1669,16 +1661,35 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     }
 
     // ---- Font Group ----
-    auto* gb_font = add_gb(m_styles_scroll, L"GroupFont", L"Font", &m_gb_font);
+    auto* gb_font = add_gb(m_tab_styles, L"GroupFont", L"Font", &m_gb_font);
     if (gb_font) {
-        // The button shows the selected family name.
         IAIMPUIWinControl* font_row = nullptr;
-        if (add_row(gb_font, L"font_picker_row", 28, 0, &font_row)) {
-            IAIMPString* id = S(L"font_btn");
-            m_ui_svc->CreateControl(m_form, font_row, id, &m_evt_font_btn,
+        if (add_row(gb_font, L"font_picker_row", 28, 0, &font_row, 442)) {
+            auto* font_id = S(L"font_btn");
+            m_ui_svc->CreateControl(m_form, font_row, font_id, &m_evt_font_btn,
                                     IID_IAIMPUIButton, (void**)&m_btn_font);
-            id->Release();
+            font_id->Release();
             if (m_btn_font) left_ctl(m_btn_font, 200, 28);
+
+            auto* size_id = S(L"font_sz");
+            m_evt_font.cb = [this](IUnknown*) { NotifyChanged(); };
+            m_ui_svc->CreateControl(m_form, font_row, size_id, &m_evt_font,
+                                    IID_IAIMPUISpinEdit, (void**)&m_font_sz);
+            size_id->Release();
+            if (m_font_sz) {
+                right_ctl(m_font_sz, 104, 24, 0, 2, 2);
+                m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MINVALUE, 8);
+                m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MAXVALUE, 72);
+                m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_INCREMENT, 2);
+            }
+            auto* label_id = S(L"size_lbl");
+            m_ui_svc->CreateControl(m_form, font_row, label_id, nullptr,
+                                    IID_IAIMPUILabel, (void**)&m_lbl_size);
+            label_id->Release();
+            if (m_lbl_size) {
+                right_ctl(m_lbl_size, 64, 24, 8, 2, 2);
+                m_lbl_size->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+            }
             font_row->Release();
         }
         m_evt_font_btn.cb = [this](IUnknown*) {
@@ -1706,25 +1717,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
                 NotifyChanged();
             }
         };
-
-        // Quick size adjuster: "Size" label on the left, spin right-aligned.
-        // Both controls are vertically centered in the 30px row using
-        // The Label uses asymmetric 0+4 margins to shift its visual baseline
-        // 2px upward; the SpinEdit remains geometrically centered at 3+3.
-        auto* row_size = add_row(gb_font, L"row_size", 30, 10, &m_row_size);
-        if (row_size) {
-            add_label(row_size, L"size_lbl", 44, 20, &m_lbl_size);
-            if (m_lbl_size) left_ctl(m_lbl_size, 44, 20, 0, 0, 4);
-            m_ui_svc->CreateControl(m_form, row_size, S(L"font_sz"),
-                static_cast<IAIMPUIChangeEvents*>(&m_evt_font), IID_IAIMPUISpinEdit, (void**)&m_font_sz);
-            if (m_font_sz) {
-                right_ctl(m_font_sz, 104, 24, 0, 3, 3);  // 2x wider, centered
-                m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MINVALUE, 8);
-                m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_MAXVALUE, 72);
-                m_font_sz->SetValueAsInt32(AIMPUI_SPINEDIT_PROPID_INCREMENT, 2);
-            }
-            m_evt_font.cb = [this](IUnknown*) { NotifyChanged(); };
-        }
     }
 
     // ---- Display Group ----
@@ -1884,7 +1876,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     }
 
     // ---- Lyric colors: unplayed and played RGB palettes ----
-    auto* gb_color = add_gb(m_styles_scroll, L"GroupLyricColors", L"Lyric Colors",
+    auto* gb_color = add_gb(m_tab_styles, L"GroupLyricColors", L"Lyric Colors",
                             &m_gb_color);
     if (gb_color) {
         m_evt_gradient_midpoint.cb = [this](IUnknown*) { NotifyChanged(); };
@@ -1973,7 +1965,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         id->Release();
         if (*control) left_ctl(*control, 46, 24, remove ? 4 : 14, 1, 1);
     };
-    auto* display = add_gb(m_styles_scroll, L"LyricDisplay", L"Lyric Display",
+    auto* display = add_gb(m_tab_styles, L"LyricDisplay", L"Lyric Display",
                            &m_lyric_display_group);
     if (display) {
         IAIMPUIWinControl* mode_row = nullptr;
@@ -2033,7 +2025,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         }
     }
 
-    if (add_row(m_styles_scroll, L"save_style_row", 24, 8, &profile_row, 442)) {
+    if (add_row(m_tab_styles, L"save_style_row", 24, 8, &profile_row, 442)) {
         constexpr int width = 176;
         add_song_control(profile_row, StyleName, IID_IAIMPUIEdit, width, false);
         add_song_control(profile_row, SaveStyle, IID_IAIMPUIButton, width, true);
@@ -2056,6 +2048,32 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
                                          AIMPUI_ALIGN_NEAR);
         }
     }
+
+    const auto add_about_text = [&](IAIMPUIWinControl* group, const wchar_t* id,
+                                    int height, IAIMPUIWinControl** out) {
+        auto* name = S(id);
+        m_ui_svc->CreateControl(m_form, group, name, nullptr, IID_IAIMPUILabel,
+                                reinterpret_cast<void**>(out));
+        name->Release();
+        if (!*out) return;
+        top_ctl(*out, 442, height);
+        (*out)->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
+        (*out)->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_NEAR);
+    };
+    if (auto* group = add_gb(m_tab_about, L"GroupBundleAuthoring", L"Lyric Bundle Authoring",
+                             &m_gb_bundle_authoring)) {
+        add_about_text(group, L"about_bundle_authoring", 52, &m_lbl_bundle_authoring);
+        add_about_text(group, L"about_bundle_guide", 24, &m_lbl_bundle_guide);
+        if (m_lbl_bundle_guide) {
+            m_lbl_bundle_guide->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTCOLOR, 0xFF0000);
+            m_lbl_bundle_guide->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTSTYLE, AIMPUI_FLAGS_FONT_UNDERLINE);
+            auto* url = S(kBundleGuideUrl);
+            m_lbl_bundle_guide->SetValueAsObject(AIMPUI_LABEL_PROPID_URL, url);
+            url->Release();
+        }
+    }
+    if (auto* group = add_gb(m_tab_about, L"GroupDisclaimer", L"Disclaimer", &m_gb_disclaimer))
+        add_about_text(group, L"about_disclaimer", 62, &m_lbl_disclaimer);
 
     auto* row_footer = add_row(m_tab_about, L"row_footer", 24, 8,
                                &m_row_footer);
@@ -2094,7 +2112,7 @@ void OptionsFrame::DestroyFrame() {
     for (auto& edit : m_gradient_midpoints) rel((IUnknown**)&edit);
     m_background_color.ReleaseControls();
     rel((IUnknown**)&m_btn_font);
-    rel((IUnknown**)&m_lbl_size); rel((IUnknown**)&m_row_size);
+    rel((IUnknown**)&m_lbl_size);
     rel((IUnknown**)&m_lbl_opacity); rel((IUnknown**)&m_lbl_opacity_val); rel((IUnknown**)&m_row_opacity);
     rel((IUnknown**)&m_opacity_next);
     rel((IUnknown**)&m_lbl_opacity_next); rel((IUnknown**)&m_lbl_opacity_next_val); rel((IUnknown**)&m_row_opacity_next);
@@ -2112,6 +2130,11 @@ void OptionsFrame::DestroyFrame() {
     rel((IUnknown**)&m_gb_window_behavior);
     rel((IUnknown**)&m_gb_about);
     rel((IUnknown**)&m_lbl_about);
+    rel((IUnknown**)&m_lbl_bundle_guide);
+    rel((IUnknown**)&m_lbl_bundle_authoring);
+    rel((IUnknown**)&m_gb_bundle_authoring);
+    rel((IUnknown**)&m_lbl_disclaimer);
+    rel((IUnknown**)&m_gb_disclaimer);
     rel((IUnknown**)&m_row_footer);
     rel((IUnknown**)&m_lbl_src);
     rel((IUnknown**)&m_tab_window); rel((IUnknown**)&m_tab_styles);
@@ -2129,7 +2152,6 @@ void OptionsFrame::DestroyFrame() {
     for (auto*& control : m_glow_ranges) rel((IUnknown**)&control);
     rel((IUnknown**)&m_display_mode_label);
     rel((IUnknown**)&m_lyric_display_group);
-    rel((IUnknown**)&m_styles_scroll);
     ReleaseSongStyleControls();
     rel((IUnknown**)&m_tab_about); rel((IUnknown**)&m_page_control);
     if (m_form) { static_cast<IUnknown*>(m_form)->Release(); m_form = nullptr; }

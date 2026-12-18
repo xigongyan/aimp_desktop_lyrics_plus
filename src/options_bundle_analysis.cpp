@@ -22,6 +22,7 @@ struct BundleReport {
     std::wstring heading;
     std::vector<Requirement> rows;
     size_t missing_count = 0;
+    size_t preview_id = 0;
 };
 
 void ResizeTable(HWND list, int width, int height) {
@@ -34,10 +35,14 @@ void ResizeTable(HWND list, int width, int height) {
     ListView_SetColumnWidth(list, 2, status);
 }
 
-LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
+} // namespace
+
+LRESULT CALLBACK OptionsFrame::BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
                                  UINT_PTR subclass, DWORD_PTR context) {
-    const auto list = reinterpret_cast<HWND>(context);
+    auto& frame = *reinterpret_cast<OptionsFrame*>(context);
+    const HWND list = frame.m_bundle_analysis_results;
     if (message == WM_NCDESTROY) {
+        frame.m_bundle_analysis_results = nullptr;
         RemoveWindowSubclass(host, BundleTableProc, subclass);
     } else if (message == WM_SIZE && IsWindow(list)) {
         RECT bounds{};
@@ -45,6 +50,12 @@ LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
         ResizeTable(list, bounds.right, bounds.bottom);
     } else if (message == WM_NOTIFY) {
         const auto* notification = reinterpret_cast<const NMHDR*>(lp);
+        if (notification->hwndFrom == list && notification->code == LVN_ITEMCHANGED) {
+            const auto* item = reinterpret_cast<const NMLISTVIEW*>(lp);
+            if ((item->uChanged & LVIF_STATE) && (item->uNewState & LVIS_SELECTED) &&
+                !(item->uOldState & LVIS_SELECTED))
+                frame.PreviewBundle(static_cast<size_t>(item->lParam) >> 8);
+        }
         if (notification->hwndFrom == list && notification->code == NM_CUSTOMDRAW) {
             auto* draw = reinterpret_cast<NMLVCUSTOMDRAW*>(lp);
             switch (draw->nmcd.dwDrawStage) {
@@ -54,7 +65,7 @@ LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
                 if (draw->iSubItem != 2 || draw->dwItemType != LVCDI_ITEM ||
                     (draw->nmcd.uItemState & CDIS_SELECTED))
                     break;
-                if (const auto status = static_cast<RequirementStatus>(draw->nmcd.lItemlParam);
+                if (const auto status = static_cast<RequirementStatus>(draw->nmcd.lItemlParam & 0xff);
                     status == RequirementStatus::Missing || status == RequirementStatus::Unreadable) {
                     const auto bg = ListView_GetBkColor(list);
                     const bool dark = GetRValue(bg) + GetGValue(bg) + GetBValue(bg) < 384;
@@ -68,18 +79,21 @@ LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
     return DefSubclassProc(host, message, wp, lp);
 }
 
-void AddRequirementRow(HWND list, int group, const Requirement& row, const std::wstring& status) {
+namespace {
+
+int AddRequirementRow(HWND list, int group, const Requirement& row,
+                      const std::wstring& status, size_t preview_id) {
     LVITEMW item{};
     item.mask = LVIF_TEXT | LVIF_PARAM;
     item.iItem = ListView_GetItemCount(list);
     item.pszText = const_cast<wchar_t*>(row.item.c_str());
-    item.lParam = static_cast<LPARAM>(row.status);
+    item.lParam = static_cast<LPARAM>((preview_id << 8) | static_cast<size_t>(row.status));
     if (group >= 0) {
         item.mask |= LVIF_GROUPID;
         item.iGroupId = group;
     }
     const int index = static_cast<int>(SendMessageW(list, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item)));
-    if (index < 0) return;
+    if (index < 0) return index;
     LVITEMW cell{};
     cell.iSubItem = 1;
     cell.pszText = const_cast<wchar_t*>(row.name.c_str());
@@ -87,6 +101,7 @@ void AddRequirementRow(HWND list, int group, const Requirement& row, const std::
     cell.iSubItem = 2;
     cell.pszText = const_cast<wchar_t*>(status.c_str());
     SendMessageW(list, LVM_SETITEMTEXTW, index, reinterpret_cast<LPARAM>(&cell));
+    return index;
 }
 
 } // namespace
@@ -110,7 +125,7 @@ void OptionsFrame::CreateBundleAnalysisTable(IAIMPUIWinControl* host_control) {
         column.iSubItem = i;
         SendMessageW(list, LVM_INSERTCOLUMNW, i, reinterpret_cast<LPARAM>(&column));
     }
-    if (!SetWindowSubclass(host, BundleTableProc, kBundleTableSubclass, reinterpret_cast<DWORD_PTR>(list))) {
+    if (!SetWindowSubclass(host, BundleTableProc, kBundleTableSubclass, reinterpret_cast<DWORD_PTR>(this))) {
         DestroyWindow(list);
         return;
     }
@@ -119,6 +134,15 @@ void OptionsFrame::CreateBundleAnalysisTable(IAIMPUIWinControl* host_control) {
     GetClientRect(host, &bounds);
     ResizeTable(list, bounds.right, bounds.bottom);
     LocalizeBundleAnalysisTable();
+}
+
+void OptionsFrame::DestroyBundleAnalysisTable() {
+    if (m_bundle_analysis_results && IsWindow(m_bundle_analysis_results)) {
+        const HWND host = GetParent(m_bundle_analysis_results);
+        if (host) RemoveWindowSubclass(host, BundleTableProc, kBundleTableSubclass);
+        DestroyWindow(m_bundle_analysis_results);
+    }
+    m_bundle_analysis_results = nullptr;
 }
 
 void OptionsFrame::LocalizeBundleAnalysisTable() {
@@ -172,6 +196,8 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
         return included ? RequirementStatus::Bundled : RequirementStatus::Missing;
     };
 
+    PreviewBundle(0);
+    m_bundle_preview_paths.clear();
     std::vector<BundleReport> reports;
     reports.reserve(paths.size());
     for (const auto& path : paths) {
@@ -179,10 +205,13 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
         LyricTheme theme;
         EffectPack pack;
         std::vector<Requirement> rows;
+        size_t preview_id = 0;
         if (!ImportSongStyleBundle(path.c_str(), name, theme, pack)) {
             rows.push_back({{}, Tr(L"BundleAnalysisReadFailed", L"Could not read this lyric bundle or style."),
                             RequirementStatus::Unreadable});
         } else {
+            m_bundle_preview_paths.push_back(path);
+            preview_id = m_bundle_preview_paths.size();
             UINT32 font_index = 0;
             BOOL font_found = FALSE;
             const bool font_checked = fonts &&
@@ -202,7 +231,7 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
         const auto first_present = std::stable_partition(rows.begin(), rows.end(),
             [](const Requirement& row) { return row.status == RequirementStatus::Missing; });
         const auto missing_count = static_cast<size_t>(first_present - rows.begin());
-        reports.push_back({TrimStyleText(path.filename().wstring()), std::move(rows), missing_count});
+        reports.push_back({TrimStyleText(path.filename().wstring()), std::move(rows), missing_count, preview_id});
     }
     std::stable_partition(reports.begin(), reports.end(),
         [](const BundleReport& report) { return report.missing_count != 0; });
@@ -212,6 +241,7 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
     ListView_RemoveAllGroups(list);
     const bool grouped = ListView_EnableGroupView(list, TRUE) != -1;
     int next_group = 0;
+    int first_preview = -1;
     for (auto& report : reports) {
         auto& heading = report.heading;
         const auto missing_count = report.missing_count;
@@ -230,11 +260,17 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
             info.iGroupId = next_group++;
             if (ListView_InsertGroup(list, -1, &info) != -1) group = info.iGroupId;
         }
-        if (group < 0) AddRequirementRow(list, -1, {{}, heading}, {});
-        for (const auto& row : report.rows)
-            AddRequirementRow(list, group, row, labels[static_cast<size_t>(row.status)]);
+        if (group < 0) AddRequirementRow(list, -1, {{}, heading}, {}, report.preview_id);
+        for (const auto& row : report.rows) {
+            const int index = AddRequirementRow(list, group, row, labels[static_cast<size_t>(row.status)],
+                                                report.preview_id);
+            if (first_preview < 0 && report.preview_id && index >= 0) first_preview = index;
+        }
     }
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
-    if (ListView_GetItemCount(list)) ListView_EnsureVisible(list, 0, FALSE);
+    if (first_preview >= 0) {
+        ListView_SetItemState(list, first_preview, LVIS_SELECTED, LVIS_SELECTED);
+        ListView_EnsureVisible(list, first_preview, FALSE);
+    }
     RedrawWindow(list, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }

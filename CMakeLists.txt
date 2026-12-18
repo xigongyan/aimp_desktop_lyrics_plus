@@ -59,6 +59,7 @@ add_library(lyrics_window STATIC
     src/lyrics_window_layout.h
     src/lyrics_window_style.cpp
     src/lyrics_window_style.h
+    src/lyrics_window_preview.cpp
     src/lyrics_window_render.cpp
     src/lyrics_window_render.h
     src/lyrics_window_graphics.cpp
@@ -106,6 +107,7 @@ add_library(aimp_desktop_lyrics_plus SHARED
     src/song_section_tag.h
     src/options_frame.cpp
     src/options_bundle_analysis.cpp
+    src/options_bundle_preview.cpp
     src/options_frame.h
     src/section_dialog.cpp
     src/section_dialog.h
