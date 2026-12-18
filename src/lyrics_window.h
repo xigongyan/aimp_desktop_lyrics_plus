@@ -16,6 +16,9 @@
 #include <functional>
 #include <string>
 
+#include "lyrics_glyph_outline_cache.h"
+#include "lyrics_text_layout_cache.h"
+
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
 
@@ -91,6 +94,11 @@ struct LyricSection {
 using LyricSections = std::map<int, LyricSection>;
 const LyricSection* FindLyricSection(const LyricSections& sections, int lyric_ms);
 
+namespace lyrics_render {
+struct FrameSurface;
+struct LyricFrameLayout;
+}
+
 class LyricsWindow {
 public:
     LyricsWindow();
@@ -164,6 +172,8 @@ public:
     bool LoadSettings(const std::wstring& path);
 
 private:
+    friend struct LyricsFrameTest;
+
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
 
@@ -178,6 +188,8 @@ private:
     void DiscardD2D();
     bool ResizeBuffer(int w, int h);
     void Render();
+    lyrics_render::LyricFrameLayout BuildFrameLayout(int width, int height) const;
+    bool PresentFrame(const lyrics_render::FrameSurface& surface);
     void UpdateDock();
     void ScheduleDockFrame();
     void StopDockFrames();
@@ -288,6 +300,8 @@ private:
     ID2D1LinearGradientBrush* m_grad_cur  = nullptr;  // current line gradient
     ID2D1LinearGradientBrush* m_grad_next = nullptr;  // next line gradient
     ID2D1SolidColorBrush* m_effect_brush = nullptr;
+    lyrics_render::GlyphOutlineCache m_glyph_outlines;
+    lyrics_render::TextLayoutCache m_text_layouts;
     IDWriteTextFormat*   m_fmt_current = nullptr;
     IDWriteTextFormat*   m_fmt_normal  = nullptr;
 

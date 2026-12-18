@@ -342,11 +342,15 @@ DisplayEffect EffectRegistry::Display(const std::wstring& id) const {
     return fallback == m_builtin.displays.end() ? DisplayEffect{} : *fallback;
 }
 
-RevealEffect EffectRegistry::Reveal(const std::wstring& id) const {
+const RevealEffect* EffectRegistry::FindReveal(const std::wstring& id) const {
     const auto imported = Find(m_imported.reveals, id);
-    if (imported != m_imported.reveals.end()) return *imported;
+    if (imported != m_imported.reveals.end()) return &*imported;
     const auto builtin = Find(m_builtin.reveals, id);
-    if (builtin != m_builtin.reveals.end()) return *builtin;
+    return builtin != m_builtin.reveals.end() ? &*builtin : nullptr;
+}
+
+RevealEffect EffectRegistry::Reveal(const std::wstring& id) const {
+    if (const auto* effect = FindReveal(id)) return *effect;
     const auto fallback = Find(m_builtin.reveals, kDefaultRevealEffect);
     return fallback == m_builtin.reveals.end() ? RevealEffect{} : *fallback;
 }

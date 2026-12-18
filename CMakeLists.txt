@@ -53,6 +53,27 @@ list(FILTER AIMP_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|ltests|lbaselib|lcorolib|
 # --- Lyrics Window (static lib) ---
 add_library(lyrics_window STATIC
     src/lyrics_window.cpp
+    src/lyrics_window_playback.cpp
+    src/lyrics_window_playback.h
+    src/lyrics_window_layout.cpp
+    src/lyrics_window_layout.h
+    src/lyrics_window_style.cpp
+    src/lyrics_window_style.h
+    src/lyrics_window_render.cpp
+    src/lyrics_window_render.h
+    src/lyrics_window_graphics.cpp
+    src/lyrics_window_graphics.h
+    src/lyrics_window_settings.cpp
+    src/lyrics_window_settings.h
+    src/lyrics_glyph_render.cpp
+    src/lyrics_glyph_outline_cache.cpp
+    src/lyrics_glyph_outline_cache.h
+    src/lyrics_text_layout_cache.cpp
+    src/lyrics_text_layout_cache.h
+    src/lyrics_glyph_render.h
+    src/lyrics_effect_render.cpp
+    src/lyrics_effect_render.h
+    src/lyrics_render_internal.h
     src/lyrics_window.h
     src/effect_plugins.cpp
     src/style_package_json.cpp
@@ -139,3 +160,6 @@ target_link_libraries(test_song_styles PRIVATE lyrics_window)
 
 add_executable(test_effect_plugins test/test_effect_plugins.cpp)
 target_link_libraries(test_effect_plugins PRIVATE lyrics_window)
+
+add_executable(test_lyrics_frames test/test_lyrics_frames.cpp)
+target_link_libraries(test_lyrics_frames PRIVATE lyrics_window)

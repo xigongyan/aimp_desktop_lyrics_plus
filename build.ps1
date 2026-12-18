@@ -69,6 +69,10 @@ if (Test-Path $chardetExe) {
     if ($LASTEXITCODE -ne 0) { throw "test_simple_chardet failed ($LASTEXITCODE)" }
 }
 
+$frameTestExe = Join-Path $buildDir 'Release\test_lyrics_frames.exe'
+& $frameTestExe
+if ($LASTEXITCODE -ne 0) { throw "test_lyrics_frames failed ($LASTEXITCODE)" }
+
 $dll = Join-Path $buildDir 'Release\aimp_desktop_lyrics_plus.dll'
 if (-not (Test-Path $dll)) { throw "Build output not found: $dll" }
 
