@@ -35,6 +35,8 @@ Synchronized desktop lyrics for AIMP on Windows.
 - Use the project's GitHub Pages catalog or save and switch between custom HTTPS mirrors.
 - Import local style and effect files in batches, and export a saved style with its effect dependencies as an `.aimplbundle` file.
 
+[Self-hosted bundle mirrors](docs/mirror-hosting.en.md) · [Cross-platform rendering specification](docs/subtitle-rendering-spec.en.md)
+
 ## Effect previews
 
 Rendered by the plugin with sample lyrics.

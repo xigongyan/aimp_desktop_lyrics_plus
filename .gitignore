@@ -35,6 +35,9 @@ Desktop.ini
 .DS_Store
 res/
 
+# Local task notes
+/TODO.md
+
 # Codex conversation context (never pushed)
 codex-context/
 

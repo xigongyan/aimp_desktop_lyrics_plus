@@ -1,0 +1,247 @@
+{
+  "fixtureVersion": 1,
+  "referencePluginVersion": "2.1.1",
+  "logicalViewport": {
+    "width": 600,
+    "height": 160,
+    "dpiScale": 1
+  },
+  "timing": {
+    "offsetMs": 0,
+    "lines": [
+      {
+        "startMs": 1000,
+        "text": "First line",
+        "translation": "Translation",
+        "words": [
+          {
+            "startUtf16": 0,
+            "lengthUtf16": 5,
+            "startMs": 0,
+            "endMs": 500
+          },
+          {
+            "startUtf16": 5,
+            "lengthUtf16": 5,
+            "startMs": 500,
+            "endMs": null
+          }
+        ]
+      },
+      {
+        "startMs": 4000,
+        "text": "Next line",
+        "words": [
+          {
+            "startUtf16": 0,
+            "lengthUtf16": 4,
+            "startMs": 0,
+            "endMs": 500
+          },
+          {
+            "startUtf16": 4,
+            "lengthUtf16": 5,
+            "startMs": 500,
+            "endMs": null
+          }
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "timeMs": 1000,
+        "revealEffect": "left-to-right",
+        "reverseStyle": true
+      },
+      {
+        "timeMs": 4000,
+        "revealEffect": "missing.reveal",
+        "reverseStyle": false
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "before-first-line",
+      "positionMs": 999,
+      "expected": {
+        "currentLine": null
+      }
+    },
+    {
+      "id": "paused-repeatable",
+      "positionMs": 1250,
+      "playing": false,
+      "showTranslation": true,
+      "expected": {
+        "currentLine": 0,
+        "elapsedMs": 250,
+        "durationMs": 3000,
+        "rangeProgress": [
+          0.5,
+          0
+        ],
+        "translationVisible": true,
+        "reverseStyle": true,
+        "revealEffect": "left-to-right"
+      }
+    },
+    {
+      "id": "seek-clears-transition",
+      "positionMs": 4300,
+      "event": "seek",
+      "defaultRevealEffect": "left-to-right",
+      "expected": {
+        "currentLine": 1,
+        "elapsedMs": 300,
+        "durationMs": 4000,
+        "transition": false,
+        "reverseStyle": false,
+        "revealEffect": "left-to-right"
+      }
+    },
+    {
+      "id": "linear-single-midpoint",
+      "positionMs": 4100,
+      "transition": {
+        "layout": "single",
+        "easing": "linear",
+        "fromLine": 0,
+        "toLine": 1,
+        "durationMs": 200,
+        "elapsedMs": 100,
+        "outX": -20,
+        "inX": 20,
+        "outScale": 1,
+        "inScale": 1,
+        "luaDraw": "ellipse(0xFFFFFF, t, 0, 0, 2, 2)"
+      },
+      "expected": {
+        "progress": 0.5,
+        "blocks": [
+          {
+            "line": 0,
+            "x": -10,
+            "opacity": 0.5
+          },
+          {
+            "line": 1,
+            "x": 10,
+            "opacity": 0.5
+          }
+        ],
+        "outgoingCommands": [
+          {
+            "shape": "ellipse",
+            "rgb": 16777215,
+            "alpha": 0.5,
+            "x": 0,
+            "y": 0,
+            "rx": 2,
+            "ry": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "smoothstep-quarter",
+      "transition": {
+        "layout": "single",
+        "durationMs": 200,
+        "elapsedMs": 50,
+        "easing": "smooth"
+      },
+      "expected": {
+        "rawProgress": 0.25,
+        "progress": 0.15625
+      }
+    },
+    {
+      "id": "relay-preview",
+      "positionMs": 1000,
+      "transition": {
+        "layout": "relay",
+        "active": false,
+        "previewOpacity": 0.5,
+        "previewScale": 0.75,
+        "slotRatio": 0.4,
+        "blockScale": 1
+      },
+      "expected": {
+        "blocks": [
+          {
+            "line": 0,
+            "y": -32,
+            "opacity": 1,
+            "scale": 1,
+            "preview": false
+          },
+          {
+            "line": 1,
+            "y": 32,
+            "opacity": 0.5,
+            "scale": 0.75,
+            "preview": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "distance-preview",
+      "preview": {
+        "mask": "radial",
+        "wordWidth": 20,
+        "distanceToPlayedEdge": 30,
+        "previewDistance": 3,
+        "script": "t"
+      },
+      "expected": {
+        "progress": 0.5,
+        "emitsParticles": false
+      }
+    },
+    {
+      "id": "lua-reversal",
+      "lua": {
+        "source": "if style_reversed then ellipse(0xFFFFFF, t, -4, 0, 2, 2) else ellipse(0xFFFFFF, t, 4, 0, 2, 2) end",
+        "t": 0.5,
+        "styleReversed": true
+      },
+      "expected": {
+        "commands": [
+          {
+            "shape": "ellipse",
+            "rgb": 16777215,
+            "alpha": 0.5,
+            "x": -4,
+            "y": 0,
+            "rx": 2,
+            "ry": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "lua-failure-discards-prefix",
+      "lua": {
+        "source": "ellipse(0xFFFFFF, t, 0, 0, 2, 2); ellipse(0xFFFFFF, 2, 0, 0, 2, 2)",
+        "t": 0.5
+      },
+      "expected": {
+        "commands": [],
+        "textStillRendered": true
+      }
+    },
+    {
+      "id": "utf16-range",
+      "text": "月😀光",
+      "range": {
+        "startUtf16": 1,
+        "lengthUtf16": 2
+      },
+      "expected": {
+        "text": "😀"
+      }
+    }
+  ]
+}

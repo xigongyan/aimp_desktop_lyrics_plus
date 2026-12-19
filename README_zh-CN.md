@@ -35,6 +35,8 @@
 - 默认使用项目的 GitHub Pages 清单，支持保存和切换多个自定义 HTTPS 镜像。
 - 支持批量导入本地样式和效果文件，以及将样式连同依赖效果导出为 `.aimplbundle`。
 
+[自建字幕包镜像说明](docs/mirror-hosting.zh-CN.md) · [跨平台字幕包渲染规范](docs/subtitle-rendering-spec.zh-CN.md)
+
 ## 效果预览
 
 由插件使用示例歌词实际渲染。
