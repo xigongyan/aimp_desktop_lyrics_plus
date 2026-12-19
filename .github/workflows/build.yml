@@ -31,6 +31,7 @@ jobs:
           path: ${{ steps.package.outputs.package_path }}
           if-no-files-found: error
 
+      # Create annotated release tags with --cleanup=verbatim to preserve Markdown headings.
       - name: Read release notes from tag
         if: startsWith(github.ref, 'refs/tags/v')
         id: release_notes
@@ -44,8 +45,22 @@ jobs:
           $kind = git cat-file -t $notesRef
           if ($LASTEXITCODE -ne 0) { throw "Could not read release tag." }
           if ($kind -eq 'tag') {
-            $notes = (git for-each-ref '--format=%(contents:body)' $notesRef | Out-String).Trim()
-            if ($LASTEXITCODE -ne 0) { throw "Could not read release tag notes." }
+            # Decode Git's UTF-8 bytes independently of the runner's console code page.
+            $git = [Diagnostics.ProcessStartInfo]::new('git')
+            $git.UseShellExecute = $false
+            $git.RedirectStandardOutput = $true
+            $git.StandardOutputEncoding = [Text.UTF8Encoding]::new($false, $true)
+            foreach ($argument in @('for-each-ref', '--format=%(contents:body)', $notesRef)) {
+              $git.ArgumentList.Add($argument)
+            }
+            $process = [Diagnostics.Process]::Start($git)
+            try {
+              $notes = $process.StandardOutput.ReadToEnd().Trim()
+              $process.WaitForExit()
+              if ($process.ExitCode -ne 0) { throw "Could not read release tag notes." }
+            } finally {
+              $process.Dispose()
+            }
           }
           $notes | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'aimp-release-notes.md') -Encoding utf8
           $generate = ([string]::IsNullOrWhiteSpace($notes)).ToString().ToLowerInvariant()
