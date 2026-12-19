@@ -1,53 +1,53 @@
 # AIMP Desktop Lyrics Plus
 
-A synchronized desktop lyrics plugin for **AIMP 5.40 on Windows (x64)**. Follow a song word by word in a floating overlay, dock the lyrics to the player, or give individual tracks their own typography, colors, and animations.
+Synchronized desktop lyrics for AIMP on Windows.
 
-[简体中文](README_zh-CN.md) · [Русский](README_ru-RU.md) · [Build from source](BUILD.md) · [Changelog](CHANGELOG.md)
+[简体中文](README_zh-CN.md) · [Русский](README_ru-RU.md)
 
-## Install and get started
+## Lyrics and translations
 
-1. Get an `.aimppack` from the [fork's Releases](https://github.com/xigongyan/aimp_desktop_lyrics_plus/releases) if a build is available, or [build it locally](BUILD.md).
-2. Double-click the package or install it in **AIMP Options → Plugins → Install**, then restart AIMP.
-3. Press **Ctrl+D** to show or hide the floating overlay. Right-click the overlay for playback controls and a shortcut to plugin settings. If click-through is enabled, open the settings from AIMP instead.
+- Read embedded lyrics, local LRC files, and lyrics from AIMP's lyrics service.
+- Highlight sung text using word or character timings in enhanced LRC files. For standard LRC files, estimate highlighting from line timings.
+- Show translations alongside the original lyrics using matching timestamps. Scroll long lines horizontally.
 
-## Synchronized lyrics and translations
+## Desktop display
 
-The plugin reads embedded lyrics, local `.lrc` files, and the AIMP lyrics service. A usable local LRC takes priority over embedded lyrics. Local lookup checks the audio file's basename, then `Artist - Title.lrc`, which also helps with individual tracks in CUE albums.
+- Show lyrics in a floating window or dock them to AIMP's main window.
+- Set the background, keep the window on top, enable click-through, and adjust the docked font size separately.
 
-- **Enhanced LRC** preserves inline word or character timing tags such as `<00:21.45>`. Enable **Played Highlight** in **Styles** to color the text as it is sung.
-- **Standard LRC** uses the line timing to estimate highlighting progress. Long lines scroll horizontally when they exceed the available width.
-- **Translations** are paired by matching line timestamps. Put the original first and the translation on the next line with the same timestamp, then enable **Show Translation**. For example:
+## Styles and song sections
 
-```lrc
-[00:21.17]愛憎<00:21.45>愛憎渦巻いて
-[00:21.17]爱憎 爱憎 翻涌纠缠
-```
+- Customize the font, size, gradients, outlines, and glow for sung and unsung text. Choose separate line transitions and per-character effects.
+- Save named presets, assign a style to each song, and set the default for songs without an assignment. Export a readable list of song assignments and required fonts.
+- Mark lyric sections to override line transitions or per-character effects and swap the appearance of sung and unsung text. Jump to a marker for preview, save markers in supported audio file tags, or share them as `.aimplsections` files.
 
-The overlay also recognizes UTF-8, GBK, and Shift-JIS lyric files.
+## Lyric bundles
 
-## Floating and docked display
+- Check local bundles for missing fonts and effects, with missing items shown first. Preview the look and animations using sample lyrics.
+- Browse online bundles five per page, select a bundle to preview it, and install it from the same page. Online previews and installs verify the downloaded file's size and SHA-256.
+- Use the project's GitHub Pages catalog or save and switch between custom HTTPS mirrors.
+- Import local style and effect files in batches, and export a saved style with its effect dependencies as an `.aimplbundle` file.
 
-In the **Window** tab you can set the background, keep the overlay on top, or lock its position for click-through. The free-floating position is remembered.
+## Effect previews
 
-Enable **Dock to AIMP Main Window** to attach the overlay below the player and match its width. The overlay follows the player's position and visibility, and moves above the player when there is insufficient space below. Docking keeps lyrics enabled and the background visible. **Docked font size** sets the original line's size directly, from 12 to 72 with a default of 30. The translation uses 80% of that size.
+Rendered by the plugin with sample lyrics.
 
-Dock following targets 60 FPS. When the player's usable width drops below 280 logical pixels, the overlay temporarily returns to its floating position and automatically reattaches when there is enough room. Turning docking off restores the floating position, style settings, and visibility preference.
+**Moonlit Longing — glow and sung-text highlighting**
 
-## Styles, song matching, and effects
+![Moonlit Longing — glow and sung-text highlighting](assets/previews/moonlit.png)
 
-- **Styles** controls the font, face, size, and colors. Base text and played text each have their own top and bottom gradient colors, midpoint, outline, and glow settings. Choose separate line-transition and glyph-reveal effects.
-- **Save Current Style As** creates a named preset from the current settings. In **Song Styles**, search for a song and assign a preset. Unmatched songs use the selected default.
-- **Import and export** in **Song Styles** supports standalone JSON styles (`.aimplstyle`) and JSON bundles (`.aimplbundle`) with their effect definitions. Select multiple files or drag them onto the drop area in **Song Styles** to import them in one batch. Effects in the selected files can satisfy dependencies across the batch. Existing styles with the same name are kept, and the import summary lists skipped files and missing fonts.
-- **Custom effects** can be imported on the corresponding display or glyph-reveal row as an `.aimpleffects` file. Effects can define line transitions, per-character coloring, and Lua-drawn particles. Duplicate effect IDs within the same category are skipped on import.
+**Radiant Mortal World — petals, particles, and trails during a line transition**
 
-## Maintained style bundles
+![Radiant Mortal World — petals, particles, and trails during a line transition](assets/previews/lanterns.png)
 
-The [`Styles/` directory](Styles/) contains the project’s maintained `.aimplbundle` presets. Each bundle contains one style and its effect dependencies. Download a bundle and import it from **Song Styles**, or drag it onto the drop area on that page.
+**Afterglow Unspent — bilingual display with a soft gold glow**
 
-[`Styles/manifest.json`](Styles/manifest.json) is the maintained catalog. Each entry records a stable ID, display name, file name relative to `Styles/`, and a short description. Update the catalog when adding, renaming, or removing a bundle.
-
-See the [effect package reference](Effects/README.md) and the [Chinese effect authoring guide](aimp通用字幕特效生成规范.md) to create your own.
+![Afterglow Unspent — bilingual display with a soft gold glow](assets/previews/afterglow.png)
 
 ## Credits and license
 
-Maintainer **xigongyan**. Original author **0x114514BB**. See [LICENSE](LICENSE) for the MIT license.
+Thanks to **0x114514BB** for creating the original AIMP desktop lyrics plugin. **xigongyan** maintains this project under the [MIT License](LICENSE).
+
+## Disclaimer
+
+The plugin and sample lyric bundles are provided as is. See the [MIT License](LICENSE) for the warranty disclaimer and limitation of liability. The style library's bundles and animations were created primarily with AI assistance. Check the individual licenses of fonts and other assets before using or sharing them.
