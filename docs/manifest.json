@@ -1,0 +1,829 @@
+{
+  "schemaVersion": 1,
+  "release": "v2.0.6",
+  "sourceCommit": "acf53e9dc32f14e225117ca7558121b2be0abc36",
+  "fonts": {
+    "KaiTi": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://learn.microsoft.com/zh-cn/windows/deployment/windows-missing-fonts",
+      "note": "通过 Windows 可选功能安装「中文（简体）补充字体」。"
+    },
+    "Lora": {
+      "installMode": "automatic",
+      "download": {
+        "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/lora/Lora%5Bwght%5D.ttf",
+        "file": "Lora[wght].ttf",
+        "sizeBytes": 212196,
+        "sha256": "822a6621ccbe8d97d20ac88c1c41f5615c9c2c202eaa75f272cd452aac6475a7"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/lora/OFL.txt",
+      "sourceUrl": "https://fonts.google.com/specimen/Lora",
+      "version": "3.008",
+      "availableWeight": [
+        400,
+        700
+      ],
+      "availableStyle": "normal"
+    },
+    "LXGW WenKai": {
+      "installMode": "manual",
+      "download": {
+        "url": "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Medium.ttf",
+        "file": "LXGWWenKai-Medium.ttf",
+        "sizeBytes": 25800076,
+        "sha256": "f4b8a34d1f838fe411540cb7c97b1c384ac9738a876c4104500bc42508b2312a"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/lxgw/LxgwWenKai/v1.530/OFL.txt",
+      "sourceUrl": "https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530",
+      "version": "1.530",
+      "availableWeight": 500,
+      "availableStyle": "normal",
+      "note": "该字幕包要求 700 字重；官方可下载文件为 Medium（500），需要使用者确认字重替代。"
+    },
+    "Noto Serif SC": {
+      "installMode": "automatic",
+      "download": {
+        "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
+        "file": "NotoSerifSC[wght].ttf",
+        "sizeBytes": 25125512,
+        "sha256": "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notoserifsc/OFL.txt",
+      "sourceUrl": "https://fonts.google.com/specimen/Noto+Serif+SC",
+      "version": "2.003-H1",
+      "availableWeight": [
+        200,
+        900
+      ],
+      "availableStyle": "normal"
+    },
+    "Nunito": {
+      "installMode": "automatic",
+      "download": {
+        "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/nunito/Nunito%5Bwght%5D.ttf",
+        "file": "Nunito[wght].ttf",
+        "sizeBytes": 276932,
+        "sha256": "bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/nunito/OFL.txt",
+      "sourceUrl": "https://fonts.google.com/specimen/Nunito",
+      "version": "3.602",
+      "availableWeight": [
+        200,
+        1000
+      ],
+      "availableStyle": "normal"
+    },
+    "SimSun": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://learn.microsoft.com/en-us/typography/font-list/simsun",
+      "note": "通过具有简体中文字体的 Windows 版本或其他已获许可的软件获取。"
+    },
+    "Source Han Sans SC": {
+      "installMode": "manual",
+      "download": {
+        "url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/OTF/SimplifiedChinese/SourceHanSansSC-Bold.otf",
+        "file": "SourceHanSansSC-Bold.otf",
+        "sizeBytes": 16963428,
+        "sha256": "df2b90f5bcc6d01dfc964cec5f6d535d6b6aebd26ed7fd79a9c1b3f2112fcb6b"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/LICENSE.txt",
+      "sourceUrl": "https://github.com/adobe-fonts/source-han-sans/releases/tag/2.005R",
+      "version": "2.005",
+      "availableWeight": 700,
+      "availableStyle": "normal",
+      "note": "该字幕包要求粗斜体；官方文件为 Bold（700）直立字形，清单不把它视为原生斜体。"
+    },
+    "Source Han Serif SC": {
+      "installMode": "automatic",
+      "download": {
+        "url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/2.003R/OTF/SimplifiedChinese/SourceHanSerifSC-SemiBold.otf",
+        "file": "SourceHanSerifSC-SemiBold.otf",
+        "sizeBytes": 24700532,
+        "sha256": "faf16caeaf207e1926e01af8d9f1a8e71b0e9d8f51bf3b5d9a78f9f30e7e3e31"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/2.003R/LICENSE.txt",
+      "sourceUrl": "https://github.com/adobe-fonts/source-han-serif/releases/tag/2.003R",
+      "version": "2.003",
+      "availableWeight": 600,
+      "availableStyle": "normal"
+    },
+    "华文宋体": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://support.microsoft.com/en-us/office/fonts/download-and-install-custom-fonts-to-use-with-office",
+      "note": "请从包含 STSong 的已获许可产品或字体供应商获取。此链接为微软字体安装指引。"
+    },
+    "华文行楷": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://learn.microsoft.com/zh-cn/typography/font-list/stxingkai",
+      "note": "请从包含 STXingkai 的已获许可产品获取。"
+    },
+    "寒蝉半圆体": {
+      "installMode": "automatic",
+      "download": {
+        "url": "https://github.com/Warren2060/ChillRound/releases/download/v1.805/ChillRoundM_v1.805.zip",
+        "file": "ChillRoundM_v1.805.zip",
+        "sizeBytes": 7019202,
+        "sha256": "197018fdce5436fc99d8874d32c5b4702b2cc595006d2d341fb3542b6b5779bd",
+        "archiveEntry": "ChillRoundM_v1.805/ChillRoundM.ttf",
+        "extractedSha256": "a7d2fb200b7336cbf7171c2205b7e4d75fdcf11f936da8a8e645cb061e7f0024"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/Warren2060/ChillRound/46dda1602729b58de96e3fdee9f918d7aaa64727/LICENSE",
+      "sourceUrl": "https://github.com/Warren2060/ChillRound/releases/tag/v1.805",
+      "version": "1.805",
+      "availableWeight": 400,
+      "availableStyle": "normal"
+    },
+    "方正舒体": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://www.foundertype.com/index.php/FontInfo/ductdetail/id/152",
+      "note": "请通过方正字库的官方下载入口获取，并按使用场景确认授权。"
+    },
+    "阿里妈妈数黑体": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://www.iconfont.cn/fonts/detail?cnid=a9fXc2HD9n7s",
+      "note": "请通过官方页面下载并查看授权。旧直链返回 403，未录入自动下载。"
+    },
+    "隶书": {
+      "installMode": "manual",
+      "download": null,
+      "license": null,
+      "sourceUrl": "https://support.microsoft.com/en-us/office/fonts/download-and-install-custom-fonts-to-use-with-office",
+      "note": "请通过包含该字体的已获许可产品或字体供应商获取。此链接为微软字体安装指引。"
+    },
+    "霞鹜文楷": {
+      "installMode": "automatic",
+      "download": {
+        "url": "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Medium.ttf",
+        "file": "LXGWWenKai-Medium.ttf",
+        "sizeBytes": 25800076,
+        "sha256": "f4b8a34d1f838fe411540cb7c97b1c384ac9738a876c4104500bc42508b2312a"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "https://raw.githubusercontent.com/lxgw/LxgwWenKai/v1.530/OFL.txt",
+      "sourceUrl": "https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530",
+      "version": "1.530",
+      "availableWeight": 500,
+      "availableStyle": "normal"
+    }
+  },
+  "styles": [
+    {
+      "id": "embers",
+      "name": "余烬",
+      "description": "余火飘散与火痕染色。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "余烬.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E4%BD%99%E7%83%AC.aimplbundle",
+        "sizeBytes": 3632,
+        "sha256": "15d2101adee00b94e93be7c356985930be0adb44110272e8b3eeb80e36e4457f"
+      },
+      "requirements": {
+        "font": {
+          "family": "SimSun",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "worldend.lua-ember-drift",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "worldend.lua-ember-dye",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "black-flash",
+      "name": "黑闪",
+      "description": "冲击换句与黑芯红边飞电。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "黑闪.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E9%BB%91%E9%97%AA.aimplbundle",
+        "sizeBytes": 6461,
+        "sha256": "5e4cc1653a1e719e5e90445f69378fa7282a8d933f2107ad3dad3e2a39cb51cf"
+      },
+      "requirements": {
+        "font": {
+          "family": "阿里妈妈数黑体",
+          "weight": 700,
+          "style": 2
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "blackflash.rework.impact-crack-v2",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "blackflash.rework.core-discharge-v2",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "jade-flute",
+      "name": "玉人吹箫",
+      "description": "为《不待月》设计，月白斜切染色、水映换句与青竹叶影。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "玉人吹箫.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E7%8E%89%E4%BA%BA%E5%90%B9%E7%AE%AB.aimplbundle",
+        "sizeBytes": 4544,
+        "sha256": "a445cbbb137b51585a468576df101246190c1c656e49f126c2de28722df178c2"
+      },
+      "requirements": {
+        "font": {
+          "family": "华文行楷",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "jade-flute.moon-reflection.v3",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "jade-flute.moon-wash.v3",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "borrowed-moon",
+      "name": "借月",
+      "description": "为兰音《借月》设计，银紫逐字染色、弯月与越过起伏的寄思月光。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "借月.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E5%80%9F%E6%9C%88.aimplbundle",
+        "sizeBytes": 5057,
+        "sha256": "58d2aaab51091d55622ca6e9349f5f885730ae863327b4ababa95a56cd2d8fa9"
+      },
+      "requirements": {
+        "font": {
+          "family": "华文宋体",
+          "weight": 400,
+          "style": 2
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "borrowed-moon.across-the-ridges.v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "borrowed-moon.silver-letter.v1",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "sakura-star-step",
+      "name": "樱星跃步",
+      "description": "为《世末!!步伐!不停息!!》设计，粉蓝舞台配色、樱瓣、四角星与庆典星轨。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "樱星跃步.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E6%A8%B1%E6%98%9F%E8%B7%83%E6%AD%A5.aimplbundle",
+        "sizeBytes": 6175,
+        "sha256": "a2b4f174ceaaa17ded4acfdf7bdb2bdca2c0e71e00b7f283816642ad5c24ca5d"
+      },
+      "requirements": {
+        "font": {
+          "family": "Source Han Sans SC",
+          "weight": 700,
+          "style": 2
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "sakura-star.festival-step.v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "sakura-star.stage-glints.v1",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "human-world-lantern",
+      "name": "人间华灯",
+      "description": "为《羡人间》设计，暖玉绢金、朱橙染色、花瓣与红绸鎏金转场。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "人间华灯.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E4%BA%BA%E9%97%B4%E5%8D%8E%E7%81%AF.aimplbundle",
+        "sizeBytes": 9935,
+        "sha256": "c2021042807aa0b25f2f12524e20c7442ffdea8ec14b54d561474af4b887a485"
+      },
+      "requirements": {
+        "font": {
+          "family": "LXGW WenKai",
+          "weight": 700,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "human-world-lantern.radiant-lantern-flow.v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "human-world-lantern.golden-petal-light.v1",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "moonlit-longing",
+      "name": "月寄相思",
+      "description": "为《寄明月》设计，银蓝月白渐染暖樱粉，切字时散出细小樱瓣，换句时掠过蝶影。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "月寄相思.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E6%9C%88%E5%AF%84%E7%9B%B8%E6%80%9D.aimplbundle",
+        "sizeBytes": 4064,
+        "sha256": "5835681255094ca9b61f030563ea33e51929776a01406ab0ef1ff529138e4295"
+      },
+      "requirements": {
+        "font": {
+          "family": "KaiTi",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "moonlit-longing.petal-letter-v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "moonlit-longing.rouge-ink-v2",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "afterglow-unspent",
+      "name": "余光未尽",
+      "description": "为《我用什么把你留住》设计，同色暖白靠辉光区分播放状态，含萤火初明换句、生命微光换字和回光留痕反转换字。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "余光未尽.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E4%BD%99%E5%85%89%E6%9C%AA%E5%B0%BD.aimplbundle",
+        "sizeBytes": 4450,
+        "sha256": "6541ad45493c196a13b67e2bb7cd0e792bec1d60c1d02f4c4c017c1bab6bbec1"
+      },
+      "requirements": {
+        "font": {
+          "family": "Noto Serif SC",
+          "weight": 500,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "afterglow-unspent.fireflies-v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "afterglow-unspent.life-spark-v1",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "snow-blossoms",
+      "name": "六出飞花",
+      "description": "换句使用「琼枝漫雪」，换字使用「雪融初暖」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "六出飞花.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E5%85%AD%E5%87%BA%E9%A3%9E%E8%8A%B1.aimplbundle",
+        "sizeBytes": 6937,
+        "sha256": "f2bb1cba7e066579a6b4ead9489c5aaa07ce972bd0028866f1d69b5c3c9525a2"
+      },
+      "requirements": {
+        "font": {
+          "family": "寒蝉半圆体",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "liuchufeihua.display.snow-crystals-v22",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "liuchufeihua.reveal.warm-thaw-v21",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "galactic-convergence",
+      "name": "星河共引",
+      "description": "换句使用「万象循轨」，换字使用「星核初诞」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "星河共引.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E6%98%9F%E6%B2%B3%E5%85%B1%E5%BC%95.aimplbundle",
+        "sizeBytes": 6722,
+        "sha256": "3a08c1f1ff8ea1a2d6aee74f37ec534c1410f4045d2f6d5385e670fd4dbf4044"
+      },
+      "requirements": {
+        "font": {
+          "family": "Source Han Serif SC",
+          "weight": 600,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "wanling.xinghe.orbital-convergence-v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "wanling.xinghe.stellar-birth-echo-v131",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "moon-and-star-tide",
+      "name": "月明星汐",
+      "description": "换句使用「青山入黛」，换字使用「月照清溪」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "月明星汐.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E6%9C%88%E6%98%8E%E6%98%9F%E6%B1%90.aimplbundle",
+        "sizeBytes": 4650,
+        "sha256": "747970ac643447e729b7525bd4d74cce25c0ea5f72058b30e2fa9d6f7927282b"
+      },
+      "requirements": {
+        "font": {
+          "family": "霞鹜文楷",
+          "weight": 500,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "xingyueluo.lonely-drink-display-v2-json",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "xingyueluo.cyan-melancholy-reveal-v2-json",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "century-of-harmony",
+      "name": "百年好合",
+      "description": "换句使用「华堂结彩」，换字使用「金喜迸发」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "百年好合.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E7%99%BE%E5%B9%B4%E5%A5%BD%E5%90%88.aimplbundle",
+        "sizeBytes": 6116,
+        "sha256": "8829a0896ffd10b5f58cfbe6da7d830170497eb9ba8013a9b23a01f5abe82549"
+      },
+      "requirements": {
+        "font": {
+          "family": "隶书",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "bainianhaohe.display.hall-festoon.v2",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "bainianhaohe.reveal.gold-felicity.v1",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "paired-flowers-and-moon",
+      "name": "花月成双",
+      "description": "换句使用「双扇邀月」，换字使用「花绽月明」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "花月成双.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E8%8A%B1%E6%9C%88%E6%88%90%E5%8F%8C.aimplbundle",
+        "sizeBytes": 6670,
+        "sha256": "62d740275951d3dd10f2e175fbf3f21e1fed3b937c3fd99953113297367293bc"
+      },
+      "requirements": {
+        "font": {
+          "family": "LXGW WenKai",
+          "weight": 700,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "huayuechengshuang.display.paired-fans-v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "huayuechengshuang.reveal.flower-moon-v1",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "mountain-and-river-song",
+      "name": "山河行歌",
+      "description": "换句使用「长风万里」，换字使用「阶锦流韵」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "山河行歌.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E5%B1%B1%E6%B2%B3%E8%A1%8C%E6%AD%8C.aimplbundle",
+        "sizeBytes": 6318,
+        "sha256": "68ffd842cafe423c641b1f0919614bc909134a0c73fa7f92fc8bb819196e7493"
+      },
+      "requirements": {
+        "font": {
+          "family": "方正舒体",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "shanhexingge.display.wind.v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "shanhexingge.reveal.brocade.v13",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "golden-flow",
+      "name": "流光协奏",
+      "description": "换句使用「蝶引流光」，换字使用「星芒共鸣」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "流光协奏.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E6%B5%81%E5%85%89%E5%8D%8F%E5%A5%8F.aimplbundle",
+        "sizeBytes": 6955,
+        "sha256": "e5bd40d5bd59ddad53e6193e620ee4e567b6753c2576b0ec2ff61c0d2ad3817c"
+      },
+      "requirements": {
+        "font": {
+          "family": "华文行楷",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "liuguangyuejin.display.butterfly-gold-v2",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "liuguangyuejin.reveal.star-resonance-v2",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "candlelight-asks-the-moon",
+      "name": "烛影问月",
+      "description": "换句使用「圆缺寄愿」，换字使用「千丝绾结」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "烛影问月.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E7%83%9B%E5%BD%B1%E9%97%AE%E6%9C%88.aimplbundle",
+        "sizeBytes": 5602,
+        "sha256": "05bd979838da21022a3a12f3ab9aac872faaf9263b7d7973f1a8af393c528ca1"
+      },
+      "requirements": {
+        "font": {
+          "family": "华文行楷",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "zhuyingwenyue.display.moon-wish.v1",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "zhuyingwenyue.reveal.silk-knot.v2",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "fengwuliuxia",
+      "name": "凤舞流霞",
+      "description": "换句使用「丹凤流焰」，换字使用「三翎溅金」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "凤舞流霞.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E5%87%A4%E8%88%9E%E6%B5%81%E9%9C%9E.aimplbundle",
+        "sizeBytes": 9085,
+        "sha256": "9bd86fdc3003d1089d8eaceebf5ec2d0ae330cf19fa93b1a50deb8be6577426b"
+      },
+      "requirements": {
+        "font": {
+          "family": "华文行楷",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "fengwuliuxia.display.huixiang.v25",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "fengwuliuxia.reveal.sanling.v25",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "chujianruxi",
+      "name": "初见如昔",
+      "description": "换句使用「粉蓝流转」，换字使用「忆晶重构」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "初见如昔.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E5%88%9D%E8%A7%81%E5%A6%82%E6%98%94.aimplbundle",
+        "sizeBytes": 10686,
+        "sha256": "a5e7ce77c1121f3609929b653cecdf7ab161966ba8c5452b786b87ba9c375ec4"
+      },
+      "requirements": {
+        "font": {
+          "family": "Source Han Serif SC",
+          "weight": 600,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "chujianruxi.display.storybook.v15",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "chujianruxi.reveal.reverie.v12",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "sunnyrhapsody",
+      "name": "晴空随想曲",
+      "description": "换句使用「盛夏逐风」，换字使用「三重风旋」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "晴空随想曲.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E6%99%B4%E7%A9%BA%E9%9A%8F%E6%83%B3%E6%9B%B2.aimplbundle",
+        "sizeBytes": 9165,
+        "sha256": "fa1ee340e96961a170e62bbd2236ba01c5b0f0b9a04159682daeb5416a840051"
+      },
+      "requirements": {
+        "font": {
+          "family": "Nunito",
+          "weight": 800,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "sunnyrhapsody.display.sky.v12",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "sunnyrhapsody.reveal.gust.v12",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "yingyingyishui",
+      "name": "盈盈一水",
+      "description": "换句使用「双莲相映」，换字使用「落花点水」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "盈盈一水.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E7%9B%88%E7%9B%88%E4%B8%80%E6%B0%B4.aimplbundle",
+        "sizeBytes": 8061,
+        "sha256": "9fa7518aeceb53f4a2583b6fff9fce837b1d65819acbbbe5603994046ffd93b8"
+      },
+      "requirements": {
+        "font": {
+          "family": "LXGW WenKai",
+          "weight": 700,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "yingyingyishui.display.lotus.v12",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "yingyingyishui.reveal.petal.v12",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "votivewing",
+      "name": "终抵群星",
+      "description": "换句使用「破晓之翼」，换字使用「羽光」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "终抵群星.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E7%BB%88%E6%8A%B5%E7%BE%A4%E6%98%9F.aimplbundle",
+        "sizeBytes": 11558,
+        "sha256": "9a3dcd4c8a1d7af4f3c09000bf6429a3a809da25fa0955f0958780afd6a7d6f4"
+      },
+      "requirements": {
+        "font": {
+          "family": "Lora",
+          "weight": 700,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "votivewing.display.dawn.v13",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "votivewing.reveal.feather.v12",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "yanyinguixin",
+      "name": "雁引归心",
+      "description": "换句使用「雁过故园」，换字使用「流光回溯」。",
+      "minimumPluginVersion": "2.0.6",
+      "download": {
+        "file": "雁引归心.aimplbundle",
+        "url": "https://raw.githubusercontent.com/xigongyan/aimp_desktop_lyrics_plus/acf53e9dc32f14e225117ca7558121b2be0abc36/Styles/%E9%9B%81%E5%BC%95%E5%BD%92%E5%BF%83.aimplbundle",
+        "sizeBytes": 11241,
+        "sha256": "8d95e32c425112c72b9d3d28d4bb18f9311b69e8c6fb67a3830ec122e1dba170"
+      },
+      "requirements": {
+        "font": {
+          "family": "华文行楷",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "yanyinguixin.display.geese.v12",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "yanyinguixin.reveal.lamplight.v12",
+            "included": true
+          }
+        }
+      }
+    }
+  ]
+}

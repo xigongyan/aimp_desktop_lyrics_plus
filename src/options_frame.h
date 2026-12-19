@@ -15,6 +15,7 @@
 #include <functional>
 
 class AimpLyricPlugin;
+class OnlineBundleBrowser;
 
 // Reusable event adapter: forwards IAIMPUIChangeEvents to a lambda
 class ChangeEvents : public IAIMPUIChangeEvents {
@@ -83,9 +84,12 @@ private:
     static LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
                                            UINT_PTR subclass, DWORD_PTR context);
     void PreviewBundle(size_t id);
+    void SetOnlineBundleMode(bool online);
     void OpenBundleAnalysis();
     void AnalyzeBundles(const std::vector<std::filesystem::path>& paths);
-    void ImportSongStyles(HWND owner);
+    std::vector<std::filesystem::path> SelectBundleFiles(HWND owner);
+    void ImportLocalBundles();
+    void UpdateLocalBundleImportCaption();
     void ImportSongStyleFiles(HWND owner, std::vector<std::filesystem::path> paths);
     static LRESULT CALLBACK SongStyleDropProc(HWND window, UINT message, WPARAM wp,
                                              LPARAM lp, UINT_PTR subclass, DWORD_PTR context);
@@ -138,7 +142,16 @@ private:
     IAIMPUITabSheet*    m_tab_song_styles = nullptr;
     IAIMPUITabSheet*    m_tab_bundle_analysis = nullptr;
     IAIMPUILabel* m_bundle_analysis_hint = nullptr;
+    IAIMPUIWinControl* m_bundle_local_drop_panel = nullptr;
+    IAIMPUIWinControl* m_bundle_online_panel = nullptr;
+    IAIMPUIWinControl* m_bundle_mode_button = nullptr;
+    ChangeEvents m_bundle_mode_events;
+    std::unique_ptr<OnlineBundleBrowser> m_bundle_browser;
+    bool m_bundle_online_mode = false;
     IAIMPUIWinControl* m_bundle_analysis_open = nullptr;
+    IAIMPUIWinControl* m_bundle_local_import = nullptr;
+    ChangeEvents m_bundle_local_import_events;
+    std::vector<std::filesystem::path> m_bundle_local_files;
     HWND m_bundle_analysis_results = nullptr;
     IAIMPUIWinControl* m_bundle_preview_panel = nullptr;
     IAIMPUILabel* m_bundle_preview_hint = nullptr;
@@ -147,11 +160,8 @@ private:
     size_t m_bundle_preview_id = 0;
     HWND m_bundle_analysis_drop_window = nullptr;
     ChangeEvents m_bundle_analysis_open_events;
-    IAIMPUIWinControl* m_song_style_drop_zone = nullptr;
-    IAIMPUILabel* m_song_style_drop_label = nullptr;
-    HWND m_song_style_drop_window = nullptr;
-    IAIMPUIWinControl* m_song_style_controls[17] = {};
-    ChangeEvents m_song_style_events[17];
+    IAIMPUIWinControl* m_song_style_controls[16] = {};
+    ChangeEvents m_song_style_events[16];
     std::vector<SongEntry> m_songs;
     std::vector<std::wstring> m_song_search_labels;
     std::vector<int> m_song_results;

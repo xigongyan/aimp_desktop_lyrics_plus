@@ -1,4 +1,5 @@
 #include "options_frame.h"
+#include "online_bundle_browser.h"
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -29,11 +30,10 @@ const LyricColorPreset kLyricColorPresets[] = {
 const int kLyricPresetCount = 6;
 
 namespace {
-constexpr UINT_PTR kSongStyleDropSubclass = 1;
 constexpr UINT_PTR kBundleAnalysisDropSubclass = 2;
 
 enum SongStyleControl {
-    StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ImportStyle, ExportStyle,
+    StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ExportStyle,
     DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections,
     ExportBundleReference
 };
@@ -46,7 +46,7 @@ struct SongStyleCaption {
 constexpr SongStyleCaption kSongCaptions[] = {
     {L"SongStyleName", L"Style name"}, {L"SaveStyleAs", L"Save Current Style As"},
     {}, {}, {L"EditSavedStyle", L"Edit"},
-    {L"DeleteSavedStyle", L"Delete"}, {L"ImportStyle", L"Import"},
+    {L"DeleteSavedStyle", L"Delete"},
     {L"ExportStyle", L"Export"}, {L"DefaultSongStyle", L"Default style"}, {},
     {L"SearchSong", L"Music"}, {}, {L"RefreshSongs", L"Refresh"},
     {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"},
@@ -718,6 +718,12 @@ void OptionsFrame::ReleaseSongStyleControls() {
         if (control) control->Release();
         control = nullptr;
     };
+    m_bundle_browser.reset();
+    m_bundle_online_mode = false;
+    m_bundle_mode_events.cb = {};
+    release(m_bundle_mode_button);
+    release(m_bundle_online_panel);
+    release(m_bundle_local_drop_panel);
     DestroyBundleAnalysisTable();
     m_bundle_preview.reset();
     m_bundle_preview_paths.clear();
@@ -728,15 +734,9 @@ void OptionsFrame::ReleaseSongStyleControls() {
     release(m_bundle_analysis_hint);
     release(m_tab_bundle_analysis);
     m_bundle_analysis_open_events.cb = {};
-    if (m_song_style_drop_window) {
-        DragAcceptFiles(m_song_style_drop_window, FALSE);
-        RemoveWindowSubclass(m_song_style_drop_window, SongStyleDropProc, kSongStyleDropSubclass);
-        m_song_style_drop_window = nullptr;
-    }
-    if (m_song_style_drop_label) m_song_style_drop_label->Release();
-    m_song_style_drop_label = nullptr;
-    if (m_song_style_drop_zone) m_song_style_drop_zone->Release();
-    m_song_style_drop_zone = nullptr;
+    release(m_bundle_local_import);
+    m_bundle_local_import_events.cb = {};
+    m_bundle_local_files.clear();
     for (auto*& control : m_song_style_controls) {
         if (control) control->Release();
         control = nullptr;
@@ -759,18 +759,18 @@ void OptionsFrame::LocalizeSongStyles() {
         text->Release();
     };
     caption(m_tab_song_styles, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabSongStyles", L"Song Styles");
-    caption(m_tab_bundle_analysis, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabBundleAnalysis", L"Bundle Check");
+    caption(m_tab_bundle_analysis, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabBundleAnalysis", L"Bundles");
     caption(m_bundle_analysis_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundleAnalysisDropHint",
-            L"Drop lyric bundles here to check fonts and effects");
+            L"Drop files to analyze, then choose Import Batch");
     caption(m_bundle_analysis_open, AIMPUI_BUTTON_PROPID_CAPTION, L"BundleAnalysisOpen", L"Open File...");
     caption(m_bundle_preview_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundlePreviewHint",
             L"Select a bundle to preview sample lyrics");
+    if (m_bundle_browser) m_bundle_browser->Localize();
+    caption(m_bundle_mode_button, AIMPUI_BUTTON_PROPID_CAPTION,
+            m_bundle_online_mode ? L"BundleModeLocal" : L"BundleModeOnline",
+            m_bundle_online_mode ? L"Local Analysis" : L"Online Library");
     LocalizeBundleAnalysisTable();
-    if (m_song_style_drop_label) {
-        auto* text = S(Tr(L"StyleImportDropHint", L"Drop lyric style and effect files here").c_str());
-        m_song_style_drop_label->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
-        text->Release();
-    }
+    UpdateLocalBundleImportCaption();
     for (int i = 0; i < static_cast<int>(std::size(kSongCaptions)); ++i) {
         const auto& info = kSongCaptions[i];
         if (!info.key) continue;
@@ -1044,7 +1044,7 @@ void OptionsFrame::RunSongStyleAction(int action) {
         m_page_control->SetValueAsObject(AIMPUI_PAGECONTROL_PROPID_ACTIVE, m_tab_styles);
         return;
     }
-    if (action != ImportStyle && !has_style) return;
+    if (!has_style) return;
     if (action == DeleteStyle) {
         if (MessageBoxW(owner, Tr(L"ConfirmDeleteStyle",
                 L"Delete this style? Songs that use it will follow the default style.").c_str(),
@@ -1060,10 +1060,6 @@ void OptionsFrame::RunSongStyleAction(int action) {
         return;
     }
 
-    if (action == ImportStyle) {
-        ImportSongStyles(owner);
-        return;
-    }
     if (action != ExportStyle) return;
 
     const auto check_effects = [&](const LyricTheme& theme, const EffectRegistry& registry) {
@@ -1086,16 +1082,12 @@ void OptionsFrame::RunSongStyleAction(int action) {
     const auto& theme = styles.themes.at(name);
     const auto& effects = m_lyrics->GetEffects();
     if (!check_effects(theme, effects)) return;
-    dialog.lpstrFilter = L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0"
-                         L"Lyric Style (*.aimplstyle)\0*.aimplstyle\0\0";
+    dialog.lpstrFilter = L"Style Bundle (*.aimplbundle)\0*.aimplbundle\0\0";
     dialog.lpstrDefExt = L"aimplbundle";
     dialog.Flags |= OFN_OVERWRITEPROMPT;
     if (!GetSaveFileNameW(&dialog)) return;
-    const auto extension = std::filesystem::path(path).extension();
-    const bool standalone = _wcsicmp(extension.c_str(), L".aimplstyle") == 0 ||
-        (dialog.nFilterIndex == 2 && _wcsicmp(extension.c_str(), L".aimplbundle") != 0);
-    const bool saved = standalone ? ExportSongStyle(path, name, theme) :
-        ExportSongStyleBundle(path, name, theme, effects.Dependencies(theme.display_mode, theme.glyph_reveal));
+    const auto saved = ExportSongStyleBundle(path, name, theme,
+        effects.Dependencies(theme.display_mode, theme.glyph_reveal));
     if (!saved) error(L"StyleExportFailed", L"Could not write the style file.");
 }
 
@@ -1154,8 +1146,8 @@ void OptionsFrame::ExportStyleReference(HWND owner) {
     }
 }
 
-void OptionsFrame::ImportSongStyles(HWND owner) {
-    const auto title = Tr(L"TabSongStyles", L"Song Styles");
+std::vector<std::filesystem::path> OptionsFrame::SelectBundleFiles(HWND owner) {
+    const auto title = Tr(L"TabBundleAnalysis", L"Bundles");
     std::vector<wchar_t> buffer(65536);
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
@@ -1175,7 +1167,7 @@ void OptionsFrame::ImportSongStyles(HWND owner) {
             MessageBoxW(owner, Tr(L"StyleImportSelectionFailed",
                 L"Could not open the selection. Try selecting fewer files.").c_str(),
                 title.c_str(), MB_OK | MB_ICONERROR);
-        return;
+        return {};
     }
 
     const std::wstring first(buffer.data());
@@ -1191,16 +1183,14 @@ void OptionsFrame::ImportSongStyles(HWND owner) {
             next += filename.size() + 1;
         }
     }
-    ImportSongStyleFiles(owner, std::move(paths));
+    return paths;
 }
 
 LRESULT CALLBACK OptionsFrame::SongStyleDropProc(HWND window, UINT message, WPARAM wp,
                                                  LPARAM lp, UINT_PTR subclass, DWORD_PTR context) {
     auto* frame = reinterpret_cast<OptionsFrame*>(context);
-    const bool analysis = subclass == kBundleAnalysisDropSubclass;
     if (message == WM_NCDESTROY) {
-        auto& drop_window = analysis ? frame->m_bundle_analysis_drop_window : frame->m_song_style_drop_window;
-        drop_window = nullptr;
+        frame->m_bundle_analysis_drop_window = nullptr;
         RemoveWindowSubclass(window, SongStyleDropProc, subclass);
     } else if (message == WM_DROPFILES) {
         const auto drop = reinterpret_cast<HDROP>(wp);
@@ -1219,10 +1209,7 @@ LRESULT CALLBACK OptionsFrame::SongStyleDropProc(HWND window, UINT message, WPAR
         DragFinish(drop);
         if (!paths.empty()) {
             frame->AddRef();
-            if (analysis)
-                frame->AnalyzeBundles(paths);
-            else
-                frame->ImportSongStyleFiles(GetAncestor(window, GA_ROOT), std::move(paths));
+            frame->AnalyzeBundles(paths);
             frame->Release();
         }
         return 0;
@@ -1233,7 +1220,7 @@ LRESULT CALLBACK OptionsFrame::SongStyleDropProc(HWND window, UINT message, WPAR
 void OptionsFrame::ImportSongStyleFiles(HWND owner, std::vector<std::filesystem::path> paths) {
     if (!m_plugin || !m_lyrics) return;
     std::sort(paths.begin(), paths.end());
-    const auto title = Tr(L"TabSongStyles", L"Song Styles");
+    const auto title = Tr(L"TabBundleAnalysis", L"Bundles");
     struct PendingStyle {
         std::wstring file;
         std::wstring name;
@@ -1251,7 +1238,7 @@ void OptionsFrame::ImportSongStyleFiles(HWND owner, std::vector<std::filesystem:
     size_t notes = 0;
     size_t imported = 0;
     const auto note = [&](const std::wstring& file, const std::wstring& message) {
-        if (notes++ < 16) details += L"\n" + file + L" — " + message;
+        if (notes++ < 16) details += L"\n" + file + L"  " + message;
     };
 
     // Register effects from all readable files before validating style references.
@@ -1472,7 +1459,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (!add_tab(L"TabWindow", L"Window", &m_tab_window) ||
         !add_tab(L"TabStyles", L"Styles", &m_tab_styles) ||
         !add_tab(L"TabSongStyles", L"Song Styles", &m_tab_song_styles) ||
-        !add_tab(L"TabBundleAnalysis", L"Bundle Check", &m_tab_bundle_analysis) ||
+        !add_tab(L"TabBundleAnalysis", L"Bundles", &m_tab_bundle_analysis) ||
         !add_tab(L"TabAbout", L"About", &m_tab_about)) {
         DestroyFrame();
         return nullptr;
@@ -1554,7 +1541,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     if (add_row(m_tab_song_styles, L"style_commands", 28, 4, &profile_row, 442)) {
         add_song_control(profile_row, EditStyleButton, IID_IAIMPUIButton, 91, true);
         add_song_control(profile_row, DeleteStyle, IID_IAIMPUIButton, 91, true);
-        add_song_control(profile_row, ImportStyle, IID_IAIMPUIButton, 91, true);
         add_song_control(profile_row, ExportStyle, IID_IAIMPUIButton, 91, true);
         profile_row->Release();
     }
@@ -1585,28 +1571,8 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         profile_row->Release();
     }
 
-    if (auto* zone = add_row(m_tab_song_styles, L"drop_styles", 62, 14, &m_song_style_drop_zone, 442)) {
-        const HWND window = zone->GetHandle();
-        if (window && SetWindowSubclass(window, SongStyleDropProc, kSongStyleDropSubclass,
-                                        reinterpret_cast<DWORD_PTR>(this))) {
-            m_song_style_drop_window = window;
-            DragAcceptFiles(window, TRUE);
-            zone->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
-            auto* name = S(L"drop_styles_label");
-            m_ui_svc->CreateControl(m_form, zone, name, nullptr, IID_IAIMPUILabel,
-                                    reinterpret_cast<void**>(&m_song_style_drop_label));
-            name->Release();
-            if (m_song_style_drop_label) {
-                fill_ctl(m_song_style_drop_label, 8, 8, 0);
-                m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
-                m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGN, AIMPUI_ALIGN_CENTER);
-                m_song_style_drop_label->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
-            }
-        }
-    }
-
     IAIMPUIWinControl* analysis_row = nullptr;
-    if (auto* zone = add_row(m_tab_bundle_analysis, L"bundle_analysis_drop", 56, 8, &analysis_row, 442)) {
+    if (auto* zone = add_row(m_tab_bundle_analysis, L"bundle_analysis_drop", 56, 8, &m_bundle_local_drop_panel, 442)) {
         const HWND window = zone->GetHandle();
         if (window && SetWindowSubclass(window, SongStyleDropProc, kBundleAnalysisDropSubclass,
                                         reinterpret_cast<DWORD_PTR>(this))) {
@@ -1624,7 +1590,6 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
             m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
         }
-        analysis_row->Release();
     }
     if (add_row(m_tab_bundle_analysis, L"bundle_analysis_commands", 28, 6, &analysis_row, 442)) {
         auto* name = S(L"bundle_analysis_open");
@@ -1633,8 +1598,22 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
                                 reinterpret_cast<void**>(&m_bundle_analysis_open));
         name->Release();
         if (m_bundle_analysis_open) left_ctl(m_bundle_analysis_open, 100, 24, 5, 1);
+        auto* import_name = S(L"bundle_local_import");
+        m_bundle_local_import_events.cb = [this](IUnknown*) { ImportLocalBundles(); };
+        m_ui_svc->CreateControl(m_form, analysis_row, import_name, &m_bundle_local_import_events, IID_IAIMPUIButton,
+                                reinterpret_cast<void**>(&m_bundle_local_import));
+        import_name->Release();
+        if (m_bundle_local_import) left_ctl(m_bundle_local_import, 102, 24, 5, 1);
+        auto* mode_name = S(L"bundle_analysis_mode");
+        m_bundle_mode_events.cb = [this](IUnknown*) { SetOnlineBundleMode(!m_bundle_online_mode); };
+        m_ui_svc->CreateControl(m_form, analysis_row, mode_name, &m_bundle_mode_events, IID_IAIMPUIButton,
+                                reinterpret_cast<void**>(&m_bundle_mode_button));
+        mode_name->Release();
+        if (m_bundle_mode_button) left_ctl(m_bundle_mode_button, 115, 24, 5, 1);
         analysis_row->Release();
     }
+    if (auto* panel = add_row(m_tab_bundle_analysis, L"bundle_online", 156, 6, &m_bundle_online_panel, 442))
+        panel->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, 0);
     if (auto* panel = add_row(m_tab_bundle_analysis, L"bundle_preview", 108, 6, &m_bundle_preview_panel, 442)) {
         panel->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
         auto* name = S(L"bundle_preview_hint");

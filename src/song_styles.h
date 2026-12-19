@@ -32,7 +32,6 @@ bool ImportLyricSections(const wchar_t* path, LyricSections& sections);
 bool ExportStyleReferenceText(const wchar_t* path, const std::wstring& text);
 
 bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme);
-bool ImportSongStyle(const wchar_t* path, std::wstring& name, LyricTheme& theme);
 
 std::vector<std::wstring> MissingStyleEffects(const LyricTheme& theme, const EffectRegistry& registry);
 bool ExportSongStyleBundle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme,

@@ -5,6 +5,7 @@
 #include "../src/lyrics_provider.h"
 #include "../src/lyrics_window.h"
 #include "settings_dialog.h"
+#include "lyrics_window_settings.h"
 
 #include <windows.h>
 #include <fstream>
@@ -83,11 +84,11 @@ int main() {
 
     LoadPos(win);
     win.OnSettingsChanged = [&]() { SavePos(win); };
-    win.LoadSettings(ExeDir() + L"/lyrics_config.ini");
+    StandaloneLyricsSettings::Load(win, ExeDir() + L"/lyrics_config.ini");
     win.OnSettingsRequested = [&]() {
         SettingsDialog dlg;
         dlg.Show(win.Hwnd(), &win);
-        win.SaveSettings(ExeDir() + L"/lyrics_config.ini");
+        StandaloneLyricsSettings::Save(win, ExeDir() + L"/lyrics_config.ini");
     };
     win.SetLyrics(lyrics);
     win.Show();
@@ -110,6 +111,6 @@ int main() {
     }
 
     SavePos(win);
-    win.SaveSettings(ExeDir() + L"/lyrics_config.ini");
+    StandaloneLyricsSettings::Save(win, ExeDir() + L"/lyrics_config.ini");
     return 0;
 }

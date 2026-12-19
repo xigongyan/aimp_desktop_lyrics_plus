@@ -171,12 +171,9 @@ public:
     // Optional localization hook (key, fallback) -> translated text.
     std::function<std::wstring(const wchar_t*, const wchar_t*)> OnLocalize;
 
-    // File-based persistence (for standalone test app)
-    bool SaveSettings(const std::wstring& path) const;
-    bool LoadSettings(const std::wstring& path);
-
 private:
     friend struct LyricsFrameTest;
+    friend class StandaloneLyricsSettings;
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);

@@ -312,17 +312,6 @@ bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricT
     return EncodeStylePackageJson(EncodeStyle(name, theme), nullptr, json) && WriteStyleText(path, json);
 }
 
-bool ImportSongStyle(const wchar_t* path, std::wstring& name, LyricTheme& theme) {
-    std::wstring text;
-    if (!ReadStyleText(path, text)) return false;
-    const auto start = text.find_first_not_of(L" \t\r\n");
-    if (start != std::wstring::npos && text[start] == L'{') {
-        std::wstring style;
-        return DecodeStylePackageJson(text, style, nullptr) && DecodeStyle(style, name, theme);
-    }
-    return DecodeStyle(text, name, theme);
-}
-
 std::vector<std::wstring> MissingStyleEffects(const LyricTheme& theme, const EffectRegistry& registry) {
     std::vector<std::wstring> missing;
     if (registry.Display(theme.display_mode).info.id != theme.display_mode) missing.push_back(theme.display_mode);

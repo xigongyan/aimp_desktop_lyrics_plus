@@ -60,6 +60,9 @@ public:
     void LoadAimpConfig(bool restore_position = false);
 
     const SongStyles& GetSongStyles() const { return m_song_styles; }
+    const std::wstring& GetBundleCatalogUrl() const { return m_bundle_catalog_url; }
+    const std::wstring& GetBundleCatalogMirrors() const { return m_bundle_catalog_mirrors; }
+    bool SetBundleCatalogUrl(std::wstring url);
     const LyricTheme& GetBaseTheme() const { return m_base_theme; }
     std::wstring ActiveStyleName() const;
     void SetBaseTheme(const LyricTheme& theme);
@@ -109,6 +112,8 @@ private:
     IAIMPServiceLyrics*            m_lyrics_svc = nullptr;
     IAIMPServiceMessageDispatcher* m_dispatcher = nullptr;
     IAIMPServiceThreads*           m_threads = nullptr;
+    std::wstring m_bundle_catalog_url;
+    std::wstring m_bundle_catalog_mirrors;
     IAIMPServiceConfig*            m_config  = nullptr;
     IAIMPServiceMUI*               m_mui     = nullptr;
     IAIMPServiceActionManager*     m_action_mgr = nullptr;

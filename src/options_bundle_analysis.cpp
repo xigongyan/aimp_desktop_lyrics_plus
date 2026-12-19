@@ -1,9 +1,10 @@
 #include "options_frame.h"
+#include "online_bundle_browser.h"
+#include "plugin.h"
 
 #include <algorithm>
 #include <array>
 #include <commctrl.h>
-#include <commdlg.h>
 #include <wrl/client.h>
 
 namespace {
@@ -160,21 +161,79 @@ void OptionsFrame::LocalizeBundleAnalysisTable() {
     }
 }
 
+void OptionsFrame::SetOnlineBundleMode(bool online) {
+    if (!m_bundle_online_panel) return;
+    m_bundle_online_mode = online;
+    if (m_bundle_local_drop_panel)
+        m_bundle_local_drop_panel->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !online);
+    if (m_bundle_analysis_open)
+        m_bundle_analysis_open->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !online);
+    if (m_bundle_local_import)
+        m_bundle_local_import->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !online);
+    m_bundle_local_files.clear();
+    UpdateLocalBundleImportCaption();
+    m_bundle_online_panel->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, online);
+    if (m_bundle_mode_button) {
+        const auto label = online ? Tr(L"BundleModeLocal", L"Local Analysis")
+                                  : Tr(L"BundleModeOnline", L"Online Library");
+        auto* text = S(label.c_str());
+        m_bundle_mode_button->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, text);
+        text->Release();
+    }
+
+    const auto clear = [this] {
+        PreviewBundle(0);
+        m_bundle_preview_paths.clear();
+        if (m_bundle_analysis_results) {
+            ListView_DeleteAllItems(m_bundle_analysis_results);
+            ListView_RemoveAllGroups(m_bundle_analysis_results);
+        }
+    };
+    clear();
+    if (online && !m_bundle_browser && m_bundle_online_panel->GetHandle()) {
+        m_bundle_browser = std::make_unique<OnlineBundleBrowser>(m_bundle_online_panel->GetHandle(),
+            [this](const wchar_t* key, const wchar_t* fallback) { return Tr(key, fallback); },
+            [this](const std::filesystem::path& path, bool install) {
+                if (install)
+                    ImportSongStyleFiles(m_form ? m_form->GetHandle() : nullptr, {path});
+                else
+                    AnalyzeBundles({path});
+            }, clear, m_plugin ? m_plugin->GetBundleCatalogUrl() : std::wstring{},
+            [this](const std::wstring& url) { return m_plugin && m_plugin->SetBundleCatalogUrl(url); },
+            m_plugin ? m_plugin->GetBundleCatalogMirrors() : std::wstring{});
+    }
+    if (m_bundle_browser) m_bundle_browser->SetActive(online);
+}
+
 void OptionsFrame::OpenBundleAnalysis() {
-    wchar_t path[32768]{};
-    OPENFILENAMEW dialog{};
-    dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = m_form ? m_form->GetHandle() : nullptr;
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
-    dialog.lpstrFilter = L"AIMP Lyric Bundles and Styles\0*.aimplbundle;*.aimpbundle;*.aimplstyle\0\0";
-    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-    if (GetOpenFileNameW(&dialog)) AnalyzeBundles({std::filesystem::path(path)});
+    const auto paths = SelectBundleFiles(m_form ? m_form->GetHandle() : nullptr);
+    if (!paths.empty()) AnalyzeBundles(paths);
+}
+
+void OptionsFrame::UpdateLocalBundleImportCaption() {
+    if (!m_bundle_local_import) return;
+    const auto caption = m_bundle_local_files.empty() ? Tr(L"BundleImportFiles", L"Import Files...")
+                                                      : Tr(L"BundleImportBatch", L"Import Batch");
+    auto* text = S(caption.c_str());
+    m_bundle_local_import->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, text);
+    text->Release();
+}
+
+void OptionsFrame::ImportLocalBundles() {
+    const HWND owner = m_form ? m_form->GetHandle() : nullptr;
+    auto paths = m_bundle_local_files.empty() ? SelectBundleFiles(owner) : m_bundle_local_files;
+    if (paths.empty()) return;
+    ImportSongStyleFiles(owner, paths);
+    AnalyzeBundles(paths);
 }
 
 void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& paths) {
     const HWND list = m_bundle_analysis_results;
     if (!list || !IsWindow(list) || !m_lyrics || paths.empty()) return;
+    if (!m_bundle_online_mode) {
+        m_bundle_local_files = paths;
+        UpdateLocalBundleImportCaption();
+    }
 
     Microsoft::WRL::ComPtr<IDWriteFactory> factory;
     Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
@@ -206,7 +265,22 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
         EffectPack pack;
         std::vector<Requirement> rows;
         size_t preview_id = 0;
-        if (!ImportSongStyleBundle(path.c_str(), name, theme, pack)) {
+        if (_wcsicmp(path.extension().c_str(), L".aimpleffects") == 0) {
+            std::wstring error;
+            if (!ReadEffectPackFile(path.c_str(), pack, error) || (pack.displays.empty() && pack.reveals.empty())) {
+                rows.push_back({{}, Tr(L"BundleAnalysisReadFailed", L"Could not read this lyric file."),
+                                RequirementStatus::Unreadable});
+            } else {
+                for (const auto& effect : pack.displays)
+                    rows.push_back({Tr(L"BundleAnalysisTransition", L"Line transition"), effect.info.id,
+                                    registry.Display(effect.info.id).info.id == effect.info.id
+                                        ? RequirementStatus::Installed : RequirementStatus::Bundled});
+                for (const auto& effect : pack.reveals)
+                    rows.push_back({Tr(L"BundleAnalysisReveal", L"Word reveal"), effect.info.id,
+                                    registry.FindReveal(effect.info.id) ? RequirementStatus::Installed
+                                                                       : RequirementStatus::Bundled});
+            }
+        } else if (!ImportSongStyleBundle(path.c_str(), name, theme, pack)) {
             rows.push_back({{}, Tr(L"BundleAnalysisReadFailed", L"Could not read this lyric bundle or style."),
                             RequirementStatus::Unreadable});
         } else {

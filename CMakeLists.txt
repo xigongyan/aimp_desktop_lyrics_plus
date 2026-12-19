@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(aimp_desktop_lyrics_plus VERSION 2.0.6 LANGUAGES C CXX)
+project(aimp_desktop_lyrics_plus VERSION 2.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,11 @@ add_library(lyrics_provider STATIC
 set(AIMP_EFFECT_PACK "${CMAKE_CURRENT_SOURCE_DIR}/Effects/builtin.aimpleffects")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AIMP_EFFECT_PACK}")
 file(READ "${AIMP_EFFECT_PACK}" AIMP_BUILTIN_EFFECTS)
+set(AIMP_ONLINE_CATALOG_PATH "${CMAKE_CURRENT_SOURCE_DIR}/docs/manifest.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AIMP_ONLINE_CATALOG_PATH}")
+file(READ "${AIMP_ONLINE_CATALOG_PATH}" AIMP_ONLINE_CATALOG)
+string(REPLACE "\n" ")CATALOG\"\nu8R\"CATALOG(" AIMP_ONLINE_CATALOG "${AIMP_ONLINE_CATALOG}")
+configure_file(src/online_catalog_snapshot.h.in generated/online_catalog_snapshot.h @ONLY)
 configure_file(src/effect_builtin.h.in generated/effect_builtin.h @ONLY)
 
 include(FetchContent)
@@ -64,8 +69,6 @@ add_library(lyrics_window STATIC
     src/lyrics_window_render.h
     src/lyrics_window_graphics.cpp
     src/lyrics_window_graphics.h
-    src/lyrics_window_settings.cpp
-    src/lyrics_window_settings.h
     src/lyrics_glyph_render.cpp
     src/lyrics_glyph_outline_cache.cpp
     src/lyrics_glyph_outline_cache.h
@@ -107,6 +110,10 @@ add_library(aimp_desktop_lyrics_plus SHARED
     src/song_section_tag.h
     src/options_frame.cpp
     src/options_bundle_analysis.cpp
+    src/online_bundle_browser.cpp
+    src/online_bundle_browser.h
+    src/online_bundle_catalog.cpp
+    src/online_bundle_catalog.h
     src/options_bundle_preview.cpp
     src/options_frame.h
     src/section_dialog.cpp
@@ -118,9 +125,19 @@ target_link_libraries(aimp_desktop_lyrics_plus
     comctl32
     comdlg32
     ole32
+    winhttp
+    bcrypt
     tag
 )
+target_compile_definitions(aimp_desktop_lyrics_plus PRIVATE
+    AIMP_LYRICS_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    AIMP_LYRICS_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    AIMP_LYRICS_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+if(MSVC)
+    set_source_files_properties(src/online_bundle_catalog.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
+endif()
 target_include_directories(aimp_desktop_lyrics_plus PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated" "${lyrics_json_SOURCE_DIR}/single_include"
     "${taglib_SOURCE_DIR}/taglib" "${taglib_SOURCE_DIR}/taglib/toolkit"
     "${taglib_SOURCE_DIR}/taglib/mpeg" "${taglib_SOURCE_DIR}/taglib/mpeg/id3v2"
     "${taglib_SOURCE_DIR}/taglib/mpeg/id3v2/frames"
@@ -130,6 +147,8 @@ target_include_directories(aimp_desktop_lyrics_plus PRIVATE
 # --- Standalone test executable ---
 add_executable(test_lyrics_window
     test/test_lyrics_window.cpp
+    test/lyrics_window_settings.cpp
+    test/lyrics_window_settings.h
     test/settings_dialog.cpp
     test/settings_dialog.h
 )

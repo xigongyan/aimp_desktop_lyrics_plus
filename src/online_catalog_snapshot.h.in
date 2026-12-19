@@ -1,0 +1,5 @@
+#pragma once
+
+namespace bundle_online {
+inline constexpr char kOnlineCatalogSnapshot[] = u8R"CATALOG(@AIMP_ONLINE_CATALOG@)CATALOG";
+}

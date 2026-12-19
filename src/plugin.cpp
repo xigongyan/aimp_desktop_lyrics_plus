@@ -56,7 +56,7 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v2.0.6] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.1.0] Desktop lyrics overlay.";
     default:
         return nullptr;
     }
@@ -496,6 +496,22 @@ bool AimpLyricPlugin::ReplaceEffects(EffectRegistry effects) {
     return true;
 }
 
+bool AimpLyricPlugin::SetBundleCatalogUrl(std::wstring url) {
+    if (url == m_bundle_catalog_url) return true;
+    auto mirrors = m_bundle_catalog_mirrors;
+    for (const auto* address : {&m_bundle_catalog_url, &url}) {
+        if (address->empty() || (L" " + mirrors + L" ").find(L" " + *address + L" ") != std::wstring::npos)
+            continue;
+        if (!mirrors.empty()) mirrors += L' ';
+        mirrors += *address;
+    }
+    if (!SaveProfileValues({{L"Bundles\\CatalogUrl", url}, {L"Bundles\\CatalogMirrors", mirrors}}))
+        return false;
+    m_bundle_catalog_mirrors = std::move(mirrors);
+    m_bundle_catalog_url = std::move(url);
+    return true;
+}
+
 void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     if (!m_config || !m_window) return;
     auto rd_str = [&](const wchar_t* key, const wchar_t* def) {
@@ -505,6 +521,8 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
             return std::wstring(v->GetData(), v->GetLength());
         return std::wstring(def);
     };
+    m_bundle_catalog_url = rd_str(L"Bundles\\CatalogUrl", L"");
+    m_bundle_catalog_mirrors = rd_str(L"Bundles\\CatalogMirrors", L"");
     auto rd_flt = [&](const wchar_t* key, float def) {
         IAIMPString* k = make_str(m_core, key);
         double v = def;

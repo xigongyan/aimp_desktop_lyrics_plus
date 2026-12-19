@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## [v2.1.0]
+
+- Add an online library to the Bundles tab alongside local analysis, with five bundles per page, click-to-preview sample lyrics, and bundle installation.
+- Load the default catalog from GitHub Pages. Save and switch between HTTPS catalog mirrors in the address dropdown.
+- Verify online bundle size and SHA-256 before preview or installation. Use a bundled catalog snapshot if the default online catalog cannot be reached.
+- Clear and redraw the entire online list when changing pages to prevent stale text from overlapping new entries.
+- Consolidate local bundle and effect imports in the Bundles tab and standardize saved-style exports on complete lyric bundles.
+
 ## [v2.0.6]
 
 - Preview lyric bundles directly on the Bundle Check page using looped sample lyrics. The preview uses an independent renderer and does not change playback or import the bundle.
