@@ -6,6 +6,7 @@
 #include "apiPlaylists.h"
 #include "plugin.h"
 #include "options_frame.h"
+#include "song_bundle_sync.h"
 
 #include "apiMenu.h"
 #include "lyrics_provider.h"
@@ -25,6 +26,8 @@ HRESULT WINAPI AimpLyricPlugin::QueryInterface(REFIID riid, void** ppv) {
         *ppv = static_cast<IAIMPExternalSettingsDialog*>(this);
     } else if (riid == IID_IAIMPMessageHook) {
         *ppv = static_cast<IAIMPMessageHook*>(this);
+    } else if (riid == IID_IAIMPExtensionPlaylistManagerListener) {
+        *ppv = static_cast<IAIMPExtensionPlaylistManagerListener*>(this);
     } else if (riid == IID_IAIMPActionEvent) {
         *ppv = static_cast<IAIMPActionEvent*>(this);
     } else {
@@ -56,7 +59,7 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v2.1.0] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.1.1] Desktop lyrics overlay.";
     default:
         return nullptr;
     }
@@ -98,6 +101,12 @@ HRESULT WINAPI AimpLyricPlugin::Initialize(IAIMPCore* Core) {
 
     // Create lyrics window eagerly
     EnsureWindow();
+    m_song_bundles = std::make_unique<SongBundleSync>(*this);
+    m_song_bundles->LoadBindings(m_song_bundle_bindings);
+    m_song_bundles->Start();
+    m_playlist_extension_registered = SUCCEEDED(m_core->RegisterExtension(IID_IAIMPServicePlaylistManager,
+        static_cast<IAIMPExtensionPlaylistManagerListener*>(this)));
+    ApplySongStyle(PlayingSong().id, true);
     MaybeShowWin7PlatformUpdatePrompt();
 
     // Register options frame (appears inside AIMP Preferences). We keep a
@@ -157,6 +166,11 @@ HRESULT WINAPI AimpLyricPlugin::Initialize(IAIMPCore* Core) {
 }
 
 HRESULT WINAPI AimpLyricPlugin::Finalize() {
+    if (m_core && m_playlist_extension_registered) {
+        m_core->UnregisterExtension(static_cast<IAIMPExtensionPlaylistManagerListener*>(this));
+        m_playlist_extension_registered = false;
+    }
+    if (auto sync = std::move(m_song_bundles)) sync.reset();
     CancelLrcReload();
     if (m_hooked && m_dispatcher) {
         m_dispatcher->Unhook(this);
@@ -342,6 +356,8 @@ void WINAPI AimpLyricPlugin::CoreMessage(LongWord AMessage, int AParam1,
     case AIMP_MSG_EVENT_PLAYING_FILE_INFO:
         if (m_window && m_window->IsVisible())
             FetchLyrics();
+        else if (m_song_bundles)
+            ApplySongStyle(PlayingSong().id);
         break;
 
     case AIMP_MSG_EVENT_PLAYER_UPDATE_POSITION_HR:
@@ -509,6 +525,7 @@ bool AimpLyricPlugin::SetBundleCatalogUrl(std::wstring url) {
         return false;
     m_bundle_catalog_mirrors = std::move(mirrors);
     m_bundle_catalog_url = std::move(url);
+    if (m_song_bundles) m_song_bundles->SourceChanged();
     return true;
 }
 
@@ -523,6 +540,8 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     };
     m_bundle_catalog_url = rd_str(L"Bundles\\CatalogUrl", L"");
     m_bundle_catalog_mirrors = rd_str(L"Bundles\\CatalogMirrors", L"");
+    m_auto_song_bundles = rd_str(L"Bundles\\AutoSongBundles", L"1") != L"0";
+    m_song_bundle_bindings = rd_str(L"Bundles\\SongBindings", L"");
     auto rd_flt = [&](const wchar_t* key, float def) {
         IAIMPString* k = make_str(m_core, key);
         double v = def;
@@ -773,12 +792,96 @@ SongEntry AimpLyricPlugin::PlayingSong(IAIMPFileInfo* info) const {
     return SongFromFile(info, item.Get());
 }
 
+void WINAPI AimpLyricPlugin::PlaylistAdded(IAIMPPlaylist* playlist) {
+    if (m_song_bundles) m_song_bundles->Watch(playlist, false);
+}
+
+void WINAPI AimpLyricPlugin::PlaylistRemoved(IAIMPPlaylist* playlist) {
+    if (m_song_bundles) m_song_bundles->Unwatch(playlist);
+}
+
+std::wstring AimpLyricPlugin::ResolveSongStyleName(const std::wstring& song) const {
+    const auto local = m_song_styles.assignments.find(song);
+    if (local != m_song_styles.assignments.end() && m_song_styles.themes.count(local->second))
+        return local->second;
+    return AutomaticSongStyleName(song);
+}
+
+std::wstring AimpLyricPlugin::AutomaticSongStyleName(const std::wstring& song) const {
+    const auto tagged = TaggedStyleName(song);
+    if (!tagged.empty()) return tagged;
+    return m_song_styles.themes.count(m_song_styles.default_style) ? m_song_styles.default_style : std::wstring{};
+}
+
+std::wstring AimpLyricPlugin::TaggedStyleName(const std::wstring& song) const {
+    return m_song_bundles ? m_song_bundles->TaggedStyle(song) : std::wstring{};
+}
+
+std::wstring AimpLyricPlugin::SongBundleIdForStyle(const std::wstring& name) const {
+    return m_song_bundles ? m_song_bundles->IdForStyle(name) : std::wstring{};
+}
+
+bool AimpLyricPlugin::HasFailedSongBundle(const std::wstring& song) const {
+    return m_song_bundles && m_song_bundles->HasFailedBundle(song);
+}
+
+std::wstring AimpLyricPlugin::SongBundleStatus(const std::wstring& song) {
+    if (!m_song_bundles || song.empty()) return {};
+    return m_song_bundles->Status(song);
+}
+
+void AimpLyricPlugin::InspectSongBundle(const std::wstring& song) {
+    if (m_song_bundles) m_song_bundles->InspectSong(song);
+}
+
+void AimpLyricPlugin::RememberInstalledSongBundle(const bundle_online::Entry& entry) {
+    if (m_song_bundles && m_song_bundles->RememberInstalled(entry))
+        ApplySongStyle(PlayingSong().id, true);
+}
+
+void AimpLyricPlugin::RetrySongBundle(const std::wstring& song) {
+    if (m_song_bundles) m_song_bundles->Retry(song);
+}
+
+bool AimpLyricPlugin::SetAutoSongBundles(bool enabled) {
+    if (enabled == m_auto_song_bundles) return true;
+    if (!SaveProfileValues({{L"Bundles\\AutoSongBundles", enabled ? L"1" : L"0"}})) return false;
+    m_auto_song_bundles = enabled;
+    if (m_song_bundles) m_song_bundles->SourceChanged();
+    return true;
+}
+
+bool AimpLyricPlugin::StoreInstalledSongBundle(const SongStyles& styles, const EffectRegistry& effects,
+                                               const std::wstring& bindings) {
+    if (!SaveProfileValues({{L"SongStyles\\Data", styles.Encode()},
+            {L"Effects\\Imported", EffectConfigText(effects.Imported().Encode(), true)},
+            {L"Bundles\\SongBindings", bindings}})) return false;
+    m_song_bundle_bindings = bindings;
+    return true;
+}
+
+SongSectionWriteResult AimpLyricPlugin::SaveSongBundle(const std::wstring& song, const std::wstring& id) {
+    const auto result = WriteSongBundleTag(song, id);
+    if (result == SongSectionWriteResult::Saved && m_song_bundles) {
+        m_song_bundles->TagChanged(song, id);
+        if (m_active_song == song) ApplySongStyle(song, true);
+    }
+    return result;
+}
+
+bool AimpLyricPlugin::WriteSongBundleWhenReleased(const std::wstring& song, const std::wstring& id) {
+    return m_song_bundles && m_song_bundles->WriteWhenReleased(song, id);
+}
+
 void AimpLyricPlugin::ApplySongStyle(const std::wstring& song, bool force) {
     if (!m_window || (!force && song == m_active_song)) return;
+    if (m_song_bundles && m_song_bundles->PostRefreshIfOffThread(force)) return;
+    const bool changed_song = m_active_song != song;
     m_active_song = song;
-    const auto* theme = m_song_styles.Resolve(song);
+    if (m_song_bundles) m_song_bundles->CheckSong(song, changed_song);
+    const auto theme = m_song_styles.themes.find(ResolveSongStyleName(song));
     m_window->SetSections(ReadSongSectionTag(song).value_or(LyricSections{}));
-    m_window->SetTheme(theme ? *theme : m_base_theme);
+    m_window->SetTheme(theme == m_song_styles.themes.end() ? m_base_theme : theme->second);
 }
 
 LyricSections AimpLyricPlugin::LoadSongSectionsForEdit(const std::wstring& song) const {
@@ -861,15 +964,22 @@ void AimpLyricPlugin::RestoreSectionPreview(const std::wstring& song) {
 }
 
 std::wstring AimpLyricPlugin::ActiveStyleName() const {
-    const auto* active = m_song_styles.Resolve(m_active_song);
-    for (const auto& [name, theme] : m_song_styles.themes)
-        if (active == &theme) return name;
-    return {};
+    return ResolveSongStyleName(m_active_song);
 }
 
 void AimpLyricPlugin::SetBaseTheme(const LyricTheme& theme) {
     m_base_theme = theme;
     ApplySongStyle(PlayingSong().id, true);
+}
+
+bool AimpLyricPlugin::AssignSongStyle(const std::wstring& song, const std::wstring& name) {
+    auto styles = m_song_styles;
+    if (name.empty()) styles.assignments.erase(song);
+    else styles.assignments.insert_or_assign(song, name);
+    if (!SaveProfileValues({{L"SongStyles\\Data", styles.Encode()}})) return false;
+    m_song_styles = std::move(styles);
+    if (m_active_song == song) ApplySongStyle(song, true);
+    return true;
 }
 
 bool AimpLyricPlugin::ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects) {

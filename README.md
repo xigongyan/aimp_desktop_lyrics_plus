@@ -21,6 +21,13 @@ Synchronized desktop lyrics for AIMP on Windows.
 - Save named presets, assign a style to each song, and set the default for songs without an assignment. Export a readable list of song assignments and required fonts.
 - Mark lyric sections to override line transitions or per-character effects and swap the appearance of sung and unsung text. Jump to a marker for preview, save markers in supported audio file tags, or share them as `.aimplsections` files.
 
+## Song bundle tags
+
+- Use **Write to Song** in **Song Styles** to save a bundle ID in a writable local MP3, FLAC, M4A, Ogg, or Opus file. The ID travels with the audio file.
+- The plugin checks the current song when it loads and checks newly added playlist items in the background. When automatic downloads are enabled, it checks locally first and downloads each missing bundle once for all matching songs.
+- **Song style** shows the assigned or resolved style name. A manual assignment takes priority, followed by the tagged bundle, the configured default, and the global style.
+- If the download fails, playback continues and **Song Styles** shows the reason and a **Retry Download** button. Changing the lyric style preserves the song's playback position and play or pause state.
+
 ## Lyric bundles
 
 - Check local bundles for missing fonts and effects, with missing items shown first. Preview the look and animations using sample lyrics.

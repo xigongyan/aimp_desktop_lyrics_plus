@@ -35,7 +35,7 @@ constexpr UINT_PTR kBundleAnalysisDropSubclass = 2;
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ExportStyle,
     DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections,
-    ExportBundleReference
+    ExportBundleReference, WriteSongBundle, RetrySongBundle, AutoSongBundles, SongBundleNotice
 };
 
 struct SongStyleCaption {
@@ -50,7 +50,9 @@ constexpr SongStyleCaption kSongCaptions[] = {
     {L"ExportStyle", L"Export"}, {L"DefaultSongStyle", L"Default style"}, {},
     {L"SearchSong", L"Music"}, {}, {L"RefreshSongs", L"Refresh"},
     {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"},
-    {L"ExportBundleReference", L"Export Bundle Reference"}
+    {L"ExportBundleReference", L"Export Bundle Reference"},
+    {L"WriteSongBundle", L"Write to Song"}, {L"RetrySongBundle", L"Retry Download"},
+    {L"AutoSongBundles", L"Auto-download missing song bundles"}, {}
 };
 
 int SelectedItem(IAIMPUIWinControl* control) {
@@ -775,6 +777,7 @@ void OptionsFrame::LocalizeSongStyles() {
         const auto& info = kSongCaptions[i];
         if (!info.key) continue;
         int prop = AIMPUI_BUTTON_PROPID_CAPTION;
+        if (i == AutoSongBundles) prop = AIMPUI_CHECKBOX_PROPID_CAPTION;
         if (i == StyleName) prop = AIMPUI_EDIT_PROPID_TEXTHINT;
         if (i == DefaultLabel || i == SearchSongLabel || i == AssignmentLabel)
             prop = AIMPUI_LABEL_PROPID_TEXT;
@@ -825,7 +828,7 @@ void OptionsFrame::RefreshSongStyles() {
             control->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, index_of(selected_name) >= 0);
     set_items(DefaultStyle, m_style_names, global,
               index_of(styles.default_style) + 1);
-    set_items(AssignedStyle, m_style_names, Tr(L"UseDefaultStyle", L"Use default style"), 0);
+    set_items(AssignedStyle, m_style_names, global, 0);
     m_refreshing_song_styles = false;
     SyncSongAssignment();
 }
@@ -909,20 +912,48 @@ void OptionsFrame::SyncSongAssignment() {
     if (m_refreshing_song_styles || !combo || !m_plugin) return;
     const int song = SelectedSong();
     int index = 0;
+    auto automatic_name = Tr(L"GlobalStyle", L"Global style");
     if (song >= 0) {
+        const auto& id = m_songs[song].id;
+        m_plugin->InspectSongBundle(id);
         const auto& assignments = m_plugin->GetSongStyles().assignments;
-        const auto assigned = assignments.find(m_songs[song].id);
-        if (assigned != assignments.end()) {
-            const auto style = std::find(m_style_names.begin(), m_style_names.end(), assigned->second);
-            if (style != m_style_names.end()) index = static_cast<int>(style - m_style_names.begin()) + 1;
+        const auto assigned = assignments.find(id);
+        const auto style = assigned == assignments.end() ? m_style_names.end()
+            : std::find(m_style_names.begin(), m_style_names.end(), assigned->second);
+        if (style != m_style_names.end()) index = static_cast<int>(style - m_style_names.begin()) + 1;
+        if (m_plugin->HasFailedSongBundle(id)) {
+            automatic_name = Tr(L"SongBundleFollowTag", L"Follow song or default");
+        } else {
+            const auto resolved = m_plugin->AutomaticSongStyleName(id);
+            if (!resolved.empty()) automatic_name = resolved;
         }
     }
     m_refreshing_song_styles = true;
+    Microsoft::WRL::ComPtr<IAIMPString> label;
+    label.Attach(S(automatic_name.c_str()));
+    if (label) static_cast<IAIMPUIBaseComboBox*>(combo)->SetItem(0, label.Get());
     combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, index);
     combo->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
-    if (auto* button = m_song_style_controls[EditSections])
-        button->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
+    for (const auto id : {EditSections, WriteSongBundle, RetrySongBundle})
+        if (auto* button = m_song_style_controls[id])
+            button->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
+    const auto status = song >= 0 ? m_plugin->SongBundleStatus(m_songs[song].id) : std::wstring{};
+    if (auto* notice = m_song_style_controls[SongBundleNotice]) {
+        Microsoft::WRL::ComPtr<IAIMPString> text;
+        text.Attach(S(status.c_str()));
+        notice->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text.Get());
+    }
+    if (auto* automatic = m_song_style_controls[AutoSongBundles])
+        automatic->SetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, m_plugin->AutoSongBundles()
+            ? AIMPUI_CHECKSTATE_CHECKED : AIMPUI_CHECKSTATE_UNCHECKED);
     m_refreshing_song_styles = false;
+}
+
+void OptionsFrame::RefreshSongBundleControls() {
+    if (!m_plugin || !m_tab_song_styles) return;
+    const auto& installed = m_plugin->GetSongStyles().themes;
+    if (installed.size() != m_style_names.size()) RefreshSongStyles();
+    else SyncSongAssignment();
 }
 
 bool OptionsFrame::SaveNamedStyle(std::wstring name, const LyricTheme& theme, const EffectRegistry* effects) {
@@ -1000,6 +1031,56 @@ void OptionsFrame::RunSongStyleAction(int action) {
     const auto error = [&](const wchar_t* key, const wchar_t* fallback) {
         MessageBoxW(owner, Tr(key, fallback).c_str(), title.c_str(), MB_OK | MB_ICONERROR);
     };
+    if (action == AutoSongBundles) {
+        int state = AIMPUI_CHECKSTATE_UNCHECKED;
+        m_song_style_controls[AutoSongBundles]->GetValueAsInt32(AIMPUI_CHECKBOX_PROPID_STATE, &state);
+        if (!m_plugin->SetAutoSongBundles(state == AIMPUI_CHECKSTATE_CHECKED))
+            error(L"StyleSaveFailed", L"The style settings could not be saved.");
+        SyncSongAssignment();
+        return;
+    }
+    if (action == WriteSongBundle || action == RetrySongBundle) {
+        const int selected = SelectedSong();
+        if (selected < 0) return;
+        const auto song = m_songs[selected].id;
+        if (action == RetrySongBundle) {
+            if (!m_plugin->AutoSongBundles())
+                error(L"SongBundleAutoDisabled", L"Enable automatic bundle downloads first.");
+            else {
+                m_plugin->RetrySongBundle(song);
+                SyncSongAssignment();
+            }
+            return;
+        }
+        const int choice = SelectedItem(m_song_style_controls[AssignedStyle]);
+        if (choice < 0 || choice > static_cast<int>(m_style_names.size())) return;
+        const auto id = choice == 0 ? std::wstring{} :
+            m_plugin->SongBundleIdForStyle(m_style_names[choice - 1]);
+        if (choice > 0 && id.empty()) {
+            error(L"SongBundleIdMissing", L"This style has no ID in the online catalog.");
+            return;
+        }
+        if (choice == 0 && MessageBoxW(owner,
+                Tr(L"SongBundleClearConfirm", L"Remove the bundle reference from this audio file?").c_str(),
+                title.c_str(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
+        const auto result = m_plugin->SaveSongBundle(song, id);
+        if (result == SongSectionWriteResult::Busy && m_plugin->IsSongInUse(song)) {
+            if (MessageBoxW(owner, Tr(L"SongBundleStopPrompt",
+                    L"Reload this song to write its bundle reference and restore playback?").c_str(),
+                    title.c_str(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES &&
+                !m_plugin->WriteSongBundleWhenReleased(song, id))
+                error(L"SongBundleWriteFailed", L"Could not write the bundle ID to the song.");
+        } else if (result == SongSectionWriteResult::Unsupported) {
+            error(L"SongBundleUnsupported", L"Saving requires a local MP3, FLAC, M4A, Ogg or Opus file.");
+        } else if (result != SongSectionWriteResult::Saved) {
+            error(L"SongBundleWriteFailed", L"Could not write the bundle ID to the song.");
+        } else {
+            MessageBoxW(owner, Tr(L"SongBundleSaved", L"Saved to song.").c_str(),
+                        title.c_str(), MB_OK | MB_ICONINFORMATION);
+        }
+        SyncSongAssignment();
+        return;
+    }
     auto styles = m_plugin->GetSongStyles();
     const auto commit = [&] {
         if (!m_plugin->ReplaceSongStyles(std::move(styles)))
@@ -1024,9 +1105,13 @@ void OptionsFrame::RunSongStyleAction(int action) {
         } else {
             const int song = SelectedSong();
             if (song < 0) return;
-            const auto& id = m_songs[song].id;
-            if (name.empty()) styles.assignments.erase(id);
-            else styles.assignments.insert_or_assign(id, name);
+            if (!m_plugin->AssignSongStyle(m_songs[song].id, name)) {
+                error(L"StyleSaveFailed", L"The style settings could not be saved.");
+                RefreshSongStyles();
+            } else {
+                SyncSongAssignment();
+            }
+            return;
         }
         if (!m_plugin->ReplaceSongStyles(std::move(styles))) {
             error(L"StyleSaveFailed", L"The style settings could not be saved.");
@@ -1566,6 +1651,16 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         profile_row->Release();
     }
 
+    if (add_row(m_tab_song_styles, L"write_song_bundle", 28, 5, &profile_row, 442)) {
+        add_song_control(profile_row, WriteSongBundle, IID_IAIMPUIButton, 110, true);
+        add_song_control(profile_row, RetrySongBundle, IID_IAIMPUIButton, 110, true);
+        add_song_control(profile_row, AutoSongBundles, IID_IAIMPUICheckBox, 202, true);
+        profile_row->Release();
+    }
+    if (add_row(m_tab_song_styles, L"song_bundle_notice", 26, 2, &profile_row, 442)) {
+        add_song_control(profile_row, SongBundleNotice, IID_IAIMPUILabel, 430, false);
+        profile_row->Release();
+    }
     if (add_row(m_tab_song_styles, L"style_reference_export", 28, 8, &profile_row, 442)) {
         add_song_control(profile_row, ExportBundleReference, IID_IAIMPUIButton, 170, true);
         profile_row->Release();

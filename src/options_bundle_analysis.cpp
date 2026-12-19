@@ -194,10 +194,16 @@ void OptionsFrame::SetOnlineBundleMode(bool online) {
         m_bundle_browser = std::make_unique<OnlineBundleBrowser>(m_bundle_online_panel->GetHandle(),
             [this](const wchar_t* key, const wchar_t* fallback) { return Tr(key, fallback); },
             [this](const std::filesystem::path& path, bool install) {
-                if (install)
+                if (install) {
+                    const auto entry = m_bundle_browser->SelectedEntry();
+                    const bool already_present = entry && m_plugin &&
+                        m_plugin->GetSongStyles().themes.count(entry->name);
                     ImportSongStyleFiles(m_form ? m_form->GetHandle() : nullptr, {path});
-                else
+                    if (entry && m_plugin && !already_present)
+                        m_plugin->RememberInstalledSongBundle(*entry);
+                } else {
                     AnalyzeBundles({path});
+                }
             }, clear, m_plugin ? m_plugin->GetBundleCatalogUrl() : std::wstring{},
             [this](const std::wstring& url) { return m_plugin && m_plugin->SetBundleCatalogUrl(url); },
             m_plugin ? m_plugin->GetBundleCatalogMirrors() : std::wstring{});

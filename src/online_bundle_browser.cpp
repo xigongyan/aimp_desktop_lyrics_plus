@@ -375,3 +375,11 @@ OnlineBundleBrowser::~OnlineBundleBrowser() = default;
 
 void OnlineBundleBrowser::SetActive(bool active) { m_state->SetActive(active); }
 void OnlineBundleBrowser::Localize() { m_state->Localize(); }
+
+std::optional<bundle_online::Entry> OnlineBundleBrowser::SelectedEntry() const {
+    const auto row = SendMessageW(m_state->list, LB_GETCURSEL, 0, 0);
+    if (row == LB_ERR) return std::nullopt;
+    const auto index = m_state->page * kPageSize + static_cast<size_t>(row);
+    if (index >= m_state->entries.size()) return std::nullopt;
+    return m_state->entries[index];
+}

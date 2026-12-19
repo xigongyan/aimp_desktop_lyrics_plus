@@ -5,6 +5,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <optional>
+#include "online_bundle_catalog.h"
 
 class OnlineBundleBrowser {
 public:
@@ -18,6 +20,7 @@ public:
     ~OnlineBundleBrowser();
     void SetActive(bool active);
     void Localize();
+    std::optional<bundle_online::Entry> SelectedEntry() const;
 
 private:
     struct State;

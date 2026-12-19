@@ -19,8 +19,12 @@
 #include "apiThreading.h"
 
 #include "song_section_tag.h"
+#include "apiPlaylists.h"
+#include <memory>
 
 class OptionsFrame;
+class SongBundleSync;
+namespace bundle_online { struct Entry; }
 
 struct SectionSavePlayback {
     std::wstring song;
@@ -32,7 +36,8 @@ struct SectionSavePlayback {
 class AimpLyricPlugin : public IAIMPPlugin,
                         public IAIMPExternalSettingsDialog,
                         public IAIMPMessageHook,
-                        public IAIMPActionEvent {
+                        public IAIMPActionEvent,
+                        public IAIMPExtensionPlaylistManagerListener {
 public:
     // IUnknown
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
@@ -63,9 +68,24 @@ public:
     const std::wstring& GetBundleCatalogUrl() const { return m_bundle_catalog_url; }
     const std::wstring& GetBundleCatalogMirrors() const { return m_bundle_catalog_mirrors; }
     bool SetBundleCatalogUrl(std::wstring url);
+    std::wstring SongBundleIdForStyle(const std::wstring& name) const;
+    SongSectionWriteResult SaveSongBundle(const std::wstring& song, const std::wstring& id);
+    std::wstring AutomaticSongStyleName(const std::wstring& song) const;
+    bool HasFailedSongBundle(const std::wstring& song) const;
+    std::wstring SongBundleStatus(const std::wstring& song);
+    void InspectSongBundle(const std::wstring& song);
+    void RememberInstalledSongBundle(const bundle_online::Entry& entry);
+    void RetrySongBundle(const std::wstring& song);
+    bool WriteSongBundleWhenReleased(const std::wstring& song, const std::wstring& id);
+    bool AutoSongBundles() const { return m_auto_song_bundles; }
+    bool SetAutoSongBundles(bool enabled);
+    void WINAPI PlaylistActivated(IAIMPPlaylist*) override {}
+    void WINAPI PlaylistAdded(IAIMPPlaylist* playlist) override;
+    void WINAPI PlaylistRemoved(IAIMPPlaylist* playlist) override;
     const LyricTheme& GetBaseTheme() const { return m_base_theme; }
     std::wstring ActiveStyleName() const;
     void SetBaseTheme(const LyricTheme& theme);
+    bool AssignSongStyle(const std::wstring& song, const std::wstring& name);
     bool ReplaceSongStyles(SongStyles styles, const EffectRegistry* effects = nullptr);
     std::vector<SongEntry> ListSongs(bool qualify_duplicate_labels = true) const;
     LyricData LoadSectionLyrics(const std::wstring& song);
@@ -83,6 +103,11 @@ public:
 private:
     ~AimpLyricPlugin();
 
+    friend class SongBundleSync;
+    bool StoreInstalledSongBundle(const SongStyles& styles, const EffectRegistry& effects,
+                                  const std::wstring& bindings);
+    std::wstring TaggedStyleName(const std::wstring& song) const;
+    std::wstring ResolveSongStyleName(const std::wstring& song) const;
     SongEntry PlayingSong(IAIMPFileInfo* info = nullptr) const;
     void ApplySongStyle(const std::wstring& song, bool force = false);
 
@@ -122,6 +147,10 @@ private:
     IAIMPMenuItem*                 m_menu_item = nullptr;
     OptionsFrame*                  m_options_frame = nullptr;
 
+    std::unique_ptr<SongBundleSync> m_song_bundles;
+    bool m_auto_song_bundles = true;
+    bool m_playlist_extension_registered = false;
+    std::wstring m_song_bundle_bindings;
     SongStyles m_song_styles;
     LyricTheme m_base_theme;
     std::wstring m_active_song;

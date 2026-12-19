@@ -50,6 +50,7 @@ class OptionsFrame : public IAIMPOptionsDialogFrame {
 public:
     OptionsFrame(IAIMPCore* core, AimpLyricPlugin* plugin, LyricsWindow* lyrics);
     LyricsWindow* GetLyrics() const { return m_lyrics; }
+    void RefreshSongBundleControls();
 
     // IUnknown
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
@@ -160,8 +161,8 @@ private:
     size_t m_bundle_preview_id = 0;
     HWND m_bundle_analysis_drop_window = nullptr;
     ChangeEvents m_bundle_analysis_open_events;
-    IAIMPUIWinControl* m_song_style_controls[16] = {};
-    ChangeEvents m_song_style_events[16];
+    IAIMPUIWinControl* m_song_style_controls[20] = {};
+    ChangeEvents m_song_style_events[20];
     std::vector<SongEntry> m_songs;
     std::vector<std::wstring> m_song_search_labels;
     std::vector<int> m_song_results;

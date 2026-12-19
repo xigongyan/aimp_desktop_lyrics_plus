@@ -12,6 +12,7 @@
 
 namespace {
 const TagLib::String kSectionTag("AIMP_DESKTOP_LYRICS_PLUS_SECTIONS");
+const TagLib::String kBundleTag("AIMP_DESKTOP_LYRICS_PLUS_BUNDLE_ID");
 constexpr size_t kMaxTagCharacters = 256 * 1024;
 
 bool IsSupportedFile(const std::filesystem::path& path) {
@@ -39,21 +40,22 @@ SongSectionWriteResult FileWriteFailure() {
         ? SongSectionWriteResult::Busy : SongSectionWriteResult::Failed;
 }
 
-bool SaveSections(TagLib::FileRef& file, const TagLib::String& encoded, bool upgrade_id3,
+bool SaveTag(TagLib::FileRef& file, const TagLib::String& key, const TagLib::String& encoded, bool upgrade_id3,
                   bool& can_upgrade_id3) {
     const TagLib::StringList value(encoded);
     if (auto* mpeg = dynamic_cast<TagLib::MPEG::File*>(file.file())) {
         auto* tag = mpeg->ID3v2Tag(true);
         using Frame = TagLib::ID3v2::UserTextIdentificationFrame;
-        while (auto* frame = Frame::find(tag, kSectionTag)) tag->removeFrame(frame);
-        tag->addFrame(new Frame(kSectionTag, value, TagLib::String::UTF16));
+        while (auto* frame = Frame::find(tag, key)) tag->removeFrame(frame);
+        if (!encoded.isEmpty()) tag->addFrame(new Frame(key, value, TagLib::String::UTF16));
         can_upgrade_id3 = tag->header()->majorVersion() == 3 && !upgrade_id3;
         const auto version = can_upgrade_id3 ? TagLib::ID3v2::v3 : TagLib::ID3v2::v4;
         return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone, version, TagLib::File::DoNotDuplicate);
     }
     auto properties = file.properties();
-    properties.replace(kSectionTag, value);
-    return !file.setProperties(properties).contains(kSectionTag) && file.save();
+    if (encoded.isEmpty()) properties.erase(key);
+    else properties.replace(key, value);
+    return !file.setProperties(properties).contains(key) && file.save();
 }
 }
 
@@ -71,11 +73,25 @@ std::optional<LyricSections> ReadSongSectionTag(const std::wstring& song) {
     return sections;
 }
 
-SongSectionWriteResult WriteSongSectionTag(const std::wstring& song, const LyricSections& sections) {
+std::wstring ReadSongBundleTag(const std::wstring& song) {
+    const std::filesystem::path path(song);
+    if (!IsSupportedFile(path)) return {};
+    TagLib::FileRef file(path.c_str(), false);
+    if (file.isNull()) return {};
+    const auto properties = file.properties();
+    const auto found = properties.find(kBundleTag);
+    if (found == properties.end() || found->second.size() != 1 || found->second.front().size() > 120)
+        return {};
+    const auto value = found->second.front().toWString();
+    return value.find_first_not_of(L"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._-") ==
+        std::wstring::npos ? value : std::wstring{};
+}
+
+static SongSectionWriteResult WriteTag(const std::wstring& song, const TagLib::String& key,
+                                       const std::wstring& encoded) {
     using Result = SongSectionWriteResult;
     const std::filesystem::path path(song);
     if (!IsSupportedFile(path)) return Result::Unsupported;
-    const auto encoded = EncodeLyricSections(sections);
     if (encoded.size() > kMaxTagCharacters) return Result::Failed;
     WIN32_FILE_ATTRIBUTE_DATA original{};
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &original) ||
@@ -105,16 +121,17 @@ SongSectionWriteResult WriteSongSectionTag(const std::wstring& song, const Lyric
             TagLib::FileRef file(temporary.path.c_str(), false);
             if (file.isNull()) return Result::Failed;
             other_properties = file.properties();
-            other_properties.erase(kSectionTag);
-            if (!SaveSections(file, TagLib::String(encoded), upgrade_id3, can_upgrade_id3)) return Result::Failed;
+            other_properties.erase(key);
+            if (!SaveTag(file, key, TagLib::String(encoded), upgrade_id3, can_upgrade_id3)) return Result::Failed;
         }
         TagLib::FileRef file(temporary.path.c_str(), false);
         if (file.isNull()) return Result::Failed;
         auto properties = file.properties();
-        const auto found = properties.find(kSectionTag);
-        if (found == properties.end() || found->second.size() != 1 ||
+        const auto found = properties.find(key);
+        if (encoded.empty() ? found != properties.end() :
+            found == properties.end() || found->second.size() != 1 ||
             found->second.front().toWString() != encoded) return Result::Failed;
-        properties.erase(kSectionTag);
+        properties.erase(key);
         verified = properties == other_properties;
         if (verified) break;
         // A v2.3 tag can already contain v2.4 frames. Retry on a fresh copy
@@ -127,4 +144,12 @@ SongSectionWriteResult WriteSongSectionTag(const std::wstring& song, const Lyric
         !SameFileVersion(original, current)) return Result::Failed;
     return ReplaceFileW(path.c_str(), temporary.path.c_str(), nullptr, 0, nullptr, nullptr)
         ? Result::Saved : FileWriteFailure();
+}
+
+SongSectionWriteResult WriteSongSectionTag(const std::wstring& song, const LyricSections& sections) {
+    return WriteTag(song, kSectionTag, EncodeLyricSections(sections));
+}
+
+SongSectionWriteResult WriteSongBundleTag(const std::wstring& song, const std::wstring& bundle) {
+    return WriteTag(song, kBundleTag, bundle);
 }

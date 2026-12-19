@@ -36,4 +36,5 @@ bool ExportSongStyle(const wchar_t* path, const std::wstring& name, const LyricT
 std::vector<std::wstring> MissingStyleEffects(const LyricTheme& theme, const EffectRegistry& registry);
 bool ExportSongStyleBundle(const wchar_t* path, const std::wstring& name, const LyricTheme& theme,
                            const EffectPack& effects);
+bool DecodeSongStyleBundle(const std::wstring& text, std::wstring& name, LyricTheme& theme, EffectPack& effects);
 bool ImportSongStyleBundle(const wchar_t* path, std::wstring& name, LyricTheme& theme, EffectPack& effects);

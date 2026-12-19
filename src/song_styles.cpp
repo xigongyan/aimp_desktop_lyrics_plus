@@ -329,7 +329,10 @@ bool ExportSongStyleBundle(const wchar_t* path, const std::wstring& name, const 
 
 bool ImportSongStyleBundle(const wchar_t* path, std::wstring& name, LyricTheme& theme, EffectPack& effects) {
     std::wstring text;
-    if (!ReadStyleText(path, text)) return false;
+    return ReadStyleText(path, text) && DecodeSongStyleBundle(text, name, theme, effects);
+}
+
+bool DecodeSongStyleBundle(const std::wstring& text, std::wstring& name, LyricTheme& theme, EffectPack& effects) {
     std::wistringstream in(text);
     std::wstring version;
     in >> version;

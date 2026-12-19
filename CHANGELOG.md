@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [v2.1.1]
+
+- Save a subtitle bundle ID in a song's audio tags, and resolve it after the locally assigned style.
+- Download missing song bundles in the background and keep the configured default style while a bundle is unavailable.
+- Preserve playback when changing lyric styles and restore position and playback state when an in-use audio file must be reloaded to write its bundle tag.
+
 ## [v2.1.0]
 
 - Add an online library to the Bundles tab alongside local analysis, with five bundles per page, click-to-preview sample lyrics, and bundle installation.

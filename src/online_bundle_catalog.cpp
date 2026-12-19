@@ -145,6 +145,10 @@ std::vector<Entry> ParseCatalog(const std::string& bytes, const std::wstring& ca
             if (id.empty() || !ids.insert(id).second) return {};
             const auto& download = style.at("download");
             Entry entry;
+            if (id.size() > 120 || id.find_first_not_of(
+                    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._-") != std::string::npos)
+                return {};
+            entry.id = Wide(id);
             entry.name = Wide(style.at("name").get<std::string>());
             entry.filename = Wide(download.at("file").get<std::string>());
             entry.url = ResolveDownloadUrl(Wide(download.at("url").get<std::string>()), catalog_url);
@@ -203,13 +207,23 @@ bool IsCatalogUrl(const std::wstring& url) {
     return CrackHttps(url, parts);
 }
 
+const std::vector<Entry>& EmbeddedCatalog() {
+    static const auto entries = ParseCatalog(kOnlineCatalogSnapshot, kPagesCatalog);
+    return entries;
+}
+
 std::vector<Entry> LoadCatalog(const std::wstring& mirror) {
     if (!mirror.empty()) return ParseCatalog(Download(mirror, kCatalogLimit), mirror);
     for (const auto* url : {kPagesCatalog, kRepositoryCatalog}) {
         auto entries = ParseCatalog(Download(url, kCatalogLimit), url);
         if (!entries.empty()) return entries;
     }
-    return ParseCatalog(kOnlineCatalogSnapshot, kPagesCatalog);
+    return EmbeddedCatalog();
+}
+
+std::wstring DecodeBundleText(const std::string& bytes) {
+    constexpr std::string_view bom("\xEF\xBB\xBF");
+    return Wide(bytes.compare(0, bom.size(), bom) == 0 ? bytes.substr(bom.size()) : bytes);
 }
 
 std::string DownloadBundle(const Entry& entry) {
