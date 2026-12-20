@@ -15,7 +15,9 @@ namespace {
 constexpr size_t kPageSize = 5;
 constexpr UINT_PTR kBrowserSubclass = 1;
 constexpr UINT_PTR kBrowserTimer = 1;
-enum ControlId { BundleList = 300, PreviousPage, NextPage, Install = 304, ApplyMirror, ResetMirror, MirrorUrl };
+constexpr UINT kRedrawMirrorList = WM_APP + 0x4D;
+constexpr int kMirrorVisibleRows = 8;
+enum ControlId { BundleList = 300, PreviousPage, NextPage, Install = 304, AddMirrorButton, ResetMirror, MirrorUrl, RemoveMirror, EditMirror };
 using namespace std::chrono_literals;
 }
 
@@ -26,8 +28,15 @@ struct OnlineBundleBrowser::State {
     std::function<void()> clear;
     std::wstring mirror;
     SaveMirror save_mirror;
+    StoreMirror store_mirror;
+    bundle_online::MirrorProfiles mirror_profiles;
+    SaveMirror remove_mirror;
     HWND source = nullptr;
-    HWND apply_mirror = nullptr;
+    HWND source_tip = nullptr;
+    std::wstring source_tip_text;
+    HWND add_mirror_button = nullptr;
+    HWND remove_mirror_button = nullptr;
+    HWND edit_mirror_button = nullptr;
     HWND reset_mirror = nullptr;
     HWND list = nullptr;
     HWND page_label = nullptr;
@@ -45,23 +54,35 @@ struct OnlineBundleBrowser::State {
     std::string cached_hash;
 
     State(HWND parent, Translate translate, BundleAction callback, std::function<void()> clear_callback,
-          std::wstring mirror_url, SaveMirror save, const std::wstring& mirrors)
+          std::wstring mirror_url, SaveMirror save, const std::wstring& mirrors,
+          StoreMirror save_profile, SaveMirror remove, bundle_online::MirrorProfiles profiles)
         : host(parent), tr(std::move(translate)), action(std::move(callback)), clear(std::move(clear_callback)),
-          mirror(std::move(mirror_url)), save_mirror(std::move(save)) {
+          mirror(std::move(mirror_url)), save_mirror(std::move(save)),
+          store_mirror(std::move(save_profile)), mirror_profiles(std::move(profiles)), remove_mirror(std::move(remove)) {
         if (!host) return;
         if (!SetWindowSubclass(host, WindowProc, kBrowserSubclass, reinterpret_cast<DWORD_PTR>(this))) {
             host = nullptr;
             return;
         }
-        source = Add(L"COMBOBOX", MirrorUrl, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL);
-        SendMessageW(source, CB_LIMITTEXT, 2048, 0);
+        source = Add(L"COMBOBOX", MirrorUrl, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, 0, 180);
+        SendMessageW(source, CB_SETMINVISIBLE, kMirrorVisibleRows, 0);
         AddMirror(bundle_online::DefaultCatalogUrl());
         std::wistringstream saved(mirrors);
         for (std::wstring url; saved >> url;)
             if (bundle_online::IsCatalogUrl(url)) AddMirror(url);
         if (!mirror.empty()) AddMirror(mirror);
+        source_tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+            WS_POPUP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+            host, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (source_tip && source) {
+            auto tip = MirrorTip();
+            tip.lpszText = const_cast<wchar_t*>(L"");
+            SendMessageW(source_tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tip));
+        }
         ShowMirror();
-        apply_mirror = Add(L"BUTTON", ApplyMirror, WS_TABSTOP | BS_PUSHBUTTON);
+        add_mirror_button = Add(L"BUTTON", AddMirrorButton, WS_TABSTOP | BS_PUSHBUTTON);
+        edit_mirror_button = Add(L"BUTTON", EditMirror, WS_TABSTOP | BS_PUSHBUTTON);
+        remove_mirror_button = Add(L"BUTTON", RemoveMirror, WS_TABSTOP | BS_PUSHBUTTON);
         reset_mirror = Add(L"BUTTON", ResetMirror, WS_TABSTOP | BS_PUSHBUTTON);
         list = Add(L"LISTBOX", BundleList, WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE);
         constexpr int button_ids[] = {PreviousPage, NextPage, Install};
@@ -75,6 +96,7 @@ struct OnlineBundleBrowser::State {
     }
 
     ~State() {
+        if (IsWindow(source_tip)) DestroyWindow(source_tip);
         if (host) {
             KillTimer(host, kBrowserTimer);
             RemoveWindowSubclass(host, WindowProc, kBrowserSubclass);
@@ -84,9 +106,9 @@ struct OnlineBundleBrowser::State {
         if (!directory.empty()) std::filesystem::remove(directory, error);
     }
 
-    HWND Add(const wchar_t* type, int id, DWORD style, DWORD ex = 0) {
+    HWND Add(const wchar_t* type, int id, DWORD style, DWORD ex = 0, int height = 0) {
         HWND child = CreateWindowExW(ex, type, L"", WS_CHILD | WS_VISIBLE | style,
-                                      0, 0, 0, 0, host, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                      0, 0, 0, height, host, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                                       GetModuleHandleW(nullptr), nullptr);
         if (child) {
             const auto font = SendMessageW(host, WM_GETFONT, 0, 0);
@@ -99,10 +121,11 @@ struct OnlineBundleBrowser::State {
     bool Busy() const { return catalog.valid() || download.valid(); }
 
     void Localize() {
-        SetWindowTextW(apply_mirror, tr(L"OnlineBundleApplyMirror", L"Apply").c_str());
+        SetWindowTextW(add_mirror_button, tr(L"BundleMirrorAddShort", L"Add").c_str());
+        SetWindowTextW(edit_mirror_button, tr(L"EditSavedStyle", L"Edit").c_str());
+        SetWindowTextW(remove_mirror_button, tr(L"BundleMirrorRemoveShort", L"Delete").c_str());
         SetWindowTextW(reset_mirror, tr(L"OnlineBundleResetMirror", L"Restore Default").c_str());
-        const auto cue = tr(L"OnlineBundleMirrorUrl", L"Catalog URL");
-        SendMessageW(source, CB_SETCUEBANNER, 0, reinterpret_cast<LPARAM>(cue.c_str()));
+        InvalidateRect(source, nullptr, TRUE);
         const std::wstring labels[] = {
             tr(L"OnlineBundlePrevious", L"Previous"), tr(L"OnlineBundleNext", L"Next"),
             tr(L"OnlineBundleInstall", L"Install")
@@ -121,22 +144,24 @@ struct OnlineBundleBrowser::State {
         const int button_h = px(23);
         const int status_h = px(17);
         const int y = std::max<LONG>(0, bounds.bottom - button_h - status_h - px(7));
-        const int width = std::max<LONG>(0, bounds.right - px(12));
+        const int width = std::max<LONG>(0, bounds.right);
         const int button_w = std::min(px(83), width / 5);
         const int pad = px(4);
-        const int apply_w = std::min(px(58), width / 5);
+        const int action_w = std::min(px(66), width / 5);
         const int reset_w = std::min(px(104), width / 3);
-        const int edit_w = std::max(0, width - apply_w - reset_w - 2 * pad);
+        const int edit_w = std::max(0, width - 3 * action_w - reset_w - 4 * pad);
         const int list_y = button_h + pad;
-        MoveWindow(source, px(6), 0, edit_w, px(180), TRUE);
-        MoveWindow(apply_mirror, px(6) + edit_w + pad, 0, apply_w, button_h, TRUE);
-        MoveWindow(reset_mirror, px(6) + edit_w + apply_w + 2 * pad, 0, reset_w, button_h, TRUE);
-        MoveWindow(list, px(6), list_y, width, std::max(0, y - list_y), TRUE);
-        MoveWindow(buttons[0], px(6), y + pad, button_w, button_h, TRUE);
-        MoveWindow(page_label, px(6) + button_w, y + pad, button_w, button_h, TRUE);
-        MoveWindow(buttons[1], px(6) + button_w * 2, y + pad, button_w, button_h, TRUE);
-        MoveWindow(buttons[2], px(6) + button_w * 3 + pad, y + pad, button_w, button_h, TRUE);
-        MoveWindow(status_label, px(6), y + pad + button_h, width, status_h, TRUE);
+        MoveWindow(source, 0, 0, edit_w, px(180), TRUE);
+        MoveWindow(add_mirror_button, edit_w + pad, 0, action_w, button_h, TRUE);
+        MoveWindow(edit_mirror_button, edit_w + action_w + 2 * pad, 0, action_w, button_h, TRUE);
+        MoveWindow(remove_mirror_button, edit_w + 2 * action_w + 3 * pad, 0, action_w, button_h, TRUE);
+        MoveWindow(reset_mirror, width - reset_w, 0, reset_w, button_h, TRUE);
+        MoveWindow(list, 0, list_y, width, std::max(0, y - list_y), TRUE);
+        MoveWindow(buttons[0], 0, y + pad, button_w, button_h, TRUE);
+        MoveWindow(page_label, button_w, y + pad, button_w, button_h, TRUE);
+        MoveWindow(buttons[1], button_w * 2, y + pad, button_w, button_h, TRUE);
+        MoveWindow(buttons[2], width - button_w, y + pad, button_w, button_h, TRUE);
+        MoveWindow(status_label, 0, y + pad + button_h, width, status_h, TRUE);
     }
 
     size_t PageCount() const { return (entries.size() + kPageSize - 1) / kPageSize; }
@@ -147,7 +172,9 @@ struct OnlineBundleBrowser::State {
 
     void UpdateButtons() {
         EnableWindow(source, !Busy());
-        EnableWindow(apply_mirror, !Busy());
+        EnableWindow(add_mirror_button, !Busy() && static_cast<bool>(store_mirror));
+        EnableWindow(edit_mirror_button, !Busy() && !mirror.empty() && static_cast<bool>(store_mirror));
+        EnableWindow(remove_mirror_button, !Busy() && !mirror.empty() && static_cast<bool>(remove_mirror));
         EnableWindow(reset_mirror, !Busy());
         const bool selection = SendMessageW(list, LB_GETCURSEL, 0, 0) != LB_ERR;
         EnableWindow(buttons[0], !Busy() && page > 0);
@@ -192,9 +219,66 @@ struct OnlineBundleBrowser::State {
         return url;
     }
 
+    HFONT ControlFont(HWND control) const {
+        const auto font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
+        return font ? font : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    }
+
+    void MeasureMirrorItem(MEASUREITEMSTRUCT& item) const {
+        const auto dc = GetDC(host);
+        if (!dc) return;
+        const auto previous = SelectObject(dc, ControlFont(host));
+        TEXTMETRICW metrics{};
+        if (GetTextMetricsW(dc, &metrics))
+            item.itemHeight = metrics.tmHeight + MulDiv(4, GetDeviceCaps(dc, LOGPIXELSY), 96);
+        SelectObject(dc, previous);
+        ReleaseDC(host, dc);
+    }
+
+    void DrawMirrorItem(const DRAWITEMSTRUCT& item) const {
+        const bool selected = (item.itemState & ODS_SELECTED) != 0;
+        const int background = selected ? COLOR_HIGHLIGHT : COLOR_WINDOW;
+        const int foreground = selected ? COLOR_HIGHLIGHTTEXT :
+            ((item.itemState & ODS_DISABLED) ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT);
+
+        FillRect(item.hDC, &item.rcItem, GetSysColorBrush(background));
+        if (item.itemID == static_cast<UINT>(-1)) return;
+
+        const auto text = MirrorLabel(ReadMirror(item.itemID));
+        const auto saved = SaveDC(item.hDC);
+        SelectObject(item.hDC, ControlFont(item.hwndItem));
+        SetBkMode(item.hDC, TRANSPARENT);
+        SetTextColor(item.hDC, GetSysColor(foreground));
+        RECT bounds = item.rcItem;
+        bounds.left += MulDiv(3, GetDeviceCaps(item.hDC, LOGPIXELSX), 96);
+        DrawTextW(item.hDC, text.c_str(), static_cast<int>(text.size()), &bounds,
+                  DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT))
+            DrawFocusRect(item.hDC, &item.rcItem);
+        RestoreDC(item.hDC, saved);
+    }
+
     void AddMirror(const std::wstring& url) {
         if (FindMirror(url) == CB_ERR)
             SendMessageW(source, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(url.c_str()));
+    }
+
+    TOOLINFOW MirrorTip() const {
+        TOOLINFOW tip{sizeof(tip)};
+        tip.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        tip.hwnd = host;
+        tip.uId = reinterpret_cast<UINT_PTR>(source);
+        return tip;
+    }
+
+    std::wstring MirrorLabel(const std::wstring& url) const {
+        if (url == bundle_online::DefaultCatalogUrl()) return tr(L"BundleOfficialMirror", L"Official mirror");
+        const auto profile = mirror_profiles.find(url);
+        if (profile != mirror_profiles.end() && !profile->second.name.empty()) return profile->second.name;
+        const auto separator = url.find(L"://");
+        if (separator == std::wstring::npos) return url;
+        const auto start = separator + 3;
+        return url.substr(start, url.find(L'?', start) - start);
     }
 
     void ShowMirror() {
@@ -202,35 +286,82 @@ struct OnlineBundleBrowser::State {
         const auto index = FindMirror(url);
         if (index == CB_ERR) SetWindowTextW(source, url.c_str());
         else SendMessageW(source, CB_SETCURSEL, index, 0);
+        if (source_tip) {
+            source_tip_text = url;
+            auto tip = MirrorTip();
+            tip.lpszText = source_tip_text.data();
+            SendMessageW(source_tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&tip));
+        }
     }
 
-    void ChangeMirror(bool restore, bool from_list = false) {
-        if (!active || Busy()) return;
-        std::wstring url;
-        if (from_list) {
-            const auto index = SendMessageW(source, CB_GETCURSEL, 0, 0);
-            if (index == CB_ERR) return;
-            url = ReadMirror(index);
-        } else if (!restore) {
-            const int len = GetWindowTextLengthW(source);
-            url.resize(static_cast<size_t>(len) + 1);
-            url.resize(GetWindowTextW(source, url.data(), len + 1));
-            const auto first = url.find_first_not_of(L" \r\n\t");
-            if (first == std::wstring::npos) url.clear();
-            else url = url.substr(first, url.find_last_not_of(L" \r\n\t") - first + 1);
-        }
-        if (url == bundle_online::DefaultCatalogUrl()) url.clear();
-        if (!url.empty() && !bundle_online::IsCatalogUrl(url)) {
-            Status(L"OnlineBundleInvalidMirror", L"Enter a valid HTTPS catalog URL.");
+    void SelectMirror() {
+        const auto index = SendMessageW(source, CB_GETCURSEL, 0, 0);
+        if (index != CB_ERR) ChangeMirror(ReadMirror(index));
+    }
+
+    void OpenMirrorEditor(bool editing) {
+        if (!active || Busy() || !store_mirror || (editing && mirror.empty())) return;
+        const auto previous = editing ? mirror : std::wstring{};
+        const auto found = mirror_profiles.find(previous);
+        const auto initial = found == mirror_profiles.end() ? bundle_online::MirrorProfile{} : found->second;
+        EditMirrorDialog(GetAncestor(host, GA_ROOT), tr,
+            [this](const std::wstring& previous_url, const std::wstring& url,
+                   const bundle_online::MirrorProfile& profile, const bundle_online::Credentials& credentials) {
+                const auto old_credentials = bundle_online::ReadCredentials(url);
+                if (!store_mirror(previous_url, url, profile, credentials)) return false;
+                if (!previous_url.empty() && previous_url != url) {
+                    const auto index = FindMirror(previous_url);
+                    if (index != CB_ERR) SendMessageW(source, CB_DELETESTRING, index, 0);
+                    mirror_profiles.erase(previous_url);
+                }
+                mirror_profiles[url] = profile;
+                AddMirror(url);
+                if (url != mirror || old_credentials.username != credentials.username ||
+                    old_credentials.password != credentials.password) {
+                    ReloadMirror(url);
+                } else {
+                    ShowMirror();
+                    InvalidateRect(source, nullptr, TRUE);
+                }
+                return true;
+            }, previous, initial);
+    }
+
+    void DeleteMirror() {
+        if (!active || Busy() || mirror.empty() || !remove_mirror) return;
+        const auto index = FindMirror(mirror);
+        if (!remove_mirror(mirror)) {
+            Status(L"OnlineBundleSaveMirrorFailed", L"Could not save the catalog URL.");
             return;
         }
+        if (index != CB_ERR) SendMessageW(source, CB_DELETESTRING, index, 0);
+        mirror_profiles.erase(mirror);
+        ReloadMirror({});
+    }
+
+    void ConfirmResetMirror() {
+        if (!active || Busy()) return;
+        const auto title = tr(L"OnlineBundleResetMirror", L"Restore Default");
+        const auto message = tr(L"OnlineBundleConfirmResetMirror",
+            L"Switch to the official mirror? Your saved addresses will be kept.");
+        if (MessageBoxW(GetAncestor(host, GA_ROOT), message.c_str(), title.c_str(),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES)
+            ChangeMirror({});
+    }
+
+    void ChangeMirror(std::wstring url) {
+        if (!active || Busy()) return;
+        if (url == bundle_online::DefaultCatalogUrl()) url.clear();
         if (url != mirror && save_mirror && !save_mirror(url)) {
             Status(L"OnlineBundleSaveMirrorFailed", L"Could not save the catalog URL.");
-            if (from_list) ShowMirror();
+            ShowMirror();
             return;
         }
+        ReloadMirror(std::move(url));
+    }
+
+    void ReloadMirror(std::wstring url) {
         mirror = std::move(url);
-        if (!mirror.empty()) AddMirror(mirror);
         ShowMirror();
         entries.clear();
         page = 0;
@@ -262,7 +393,7 @@ struct OnlineBundleBrowser::State {
         pending = entry;
         install = for_install;
         Status(L"OnlineBundleDownloading", L"Downloading and verifying bundle...");
-        download = std::async(std::launch::async, bundle_online::DownloadBundle, pending);
+        download = std::async(std::launch::async, bundle_online::DownloadBundle, pending, mirror);
         SetTimer(host, kBrowserTimer, 50, nullptr);
         UpdateButtons();
     }
@@ -328,12 +459,26 @@ struct OnlineBundleBrowser::State {
             KillTimer(window, kBrowserTimer);
             state.host = nullptr;
             RemoveWindowSubclass(window, WindowProc, subclass);
+        } else if (message == WM_MEASUREITEM && wp == MirrorUrl && lp) {
+            state.MeasureMirrorItem(*reinterpret_cast<MEASUREITEMSTRUCT*>(lp));
+            return TRUE;
+        } else if (message == WM_DRAWITEM && wp == MirrorUrl && lp) {
+            state.DrawMirrorItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lp));
+            return TRUE;
         } else if (message == WM_CTLCOLORLISTBOX && reinterpret_cast<HWND>(lp) == state.list) {
             const auto dc = reinterpret_cast<HDC>(wp);
             SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
             SetBkColor(dc, GetSysColor(COLOR_WINDOW));
             SetBkMode(dc, OPAQUE);
             return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+        } else if (message == kRedrawMirrorList) {
+            // The drop-down list is positioned and shown after CBN_DROPDOWN.
+            COMBOBOXINFO combo{sizeof(combo)};
+            if (SendMessageW(state.source, CB_GETDROPPEDSTATE, 0, 0) &&
+                GetComboBoxInfo(state.source, &combo))
+                RedrawWindow(combo.hwndList, nullptr, nullptr,
+                             RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_UPDATENOW);
+            return 0;
         } else if (message == WM_SIZE) {
             state.Resize();
         } else if (message == WM_TIMER && wp == kBrowserTimer) {
@@ -341,13 +486,19 @@ struct OnlineBundleBrowser::State {
             return 0;
         } else if (message == WM_COMMAND) {
             const auto id = LOWORD(wp);
-            if (id == MirrorUrl && HIWORD(wp) == CBN_SELENDOK) {
-                state.ChangeMirror(false, true);
+            if (id == MirrorUrl && HIWORD(wp) == CBN_DROPDOWN) {
+                PostMessageW(window, kRedrawMirrorList, 0, 0);
                 return 0;
             }
-            if ((id == ApplyMirror || id == ResetMirror) && HIWORD(wp) == BN_CLICKED) {
-                state.ChangeMirror(id == ResetMirror);
+            if (id == MirrorUrl && HIWORD(wp) == CBN_SELENDOK) {
+                state.SelectMirror();
                 return 0;
+            }
+            if (HIWORD(wp) == BN_CLICKED) {
+                if (id == AddMirrorButton) { state.OpenMirrorEditor(false); return 0; }
+                if (id == EditMirror) { state.OpenMirrorEditor(true); return 0; }
+                if (id == RemoveMirror) { state.DeleteMirror(); return 0; }
+                if (id == ResetMirror) { state.ConfirmResetMirror(); return 0; }
             }
             if ((id == BundleList && HIWORD(wp) == LBN_SELCHANGE) || id == Install) {
                 state.UpdateButtons();
@@ -367,9 +518,10 @@ struct OnlineBundleBrowser::State {
 
 OnlineBundleBrowser::OnlineBundleBrowser(HWND host, Translate tr, BundleAction action,
                                          std::function<void()> clear, std::wstring mirror, SaveMirror save,
-                                         std::wstring mirrors)
+                                         std::wstring mirrors, StoreMirror save_profile, SaveMirror remove,
+                                         bundle_online::MirrorProfiles profiles)
     : m_state(std::make_unique<State>(host, std::move(tr), std::move(action), std::move(clear),
-                                      std::move(mirror), std::move(save), mirrors)) {}
+                                      std::move(mirror), std::move(save), mirrors, std::move(save_profile), std::move(remove), std::move(profiles))) {}
 
 OnlineBundleBrowser::~OnlineBundleBrowser() = default;
 

@@ -24,7 +24,7 @@
 
 class OptionsFrame;
 class SongBundleSync;
-namespace bundle_online { struct Entry; }
+namespace bundle_online { struct Entry; struct Credentials; struct MirrorProfile; }
 
 struct SectionSavePlayback {
     std::wstring song;
@@ -68,6 +68,11 @@ public:
     const std::wstring& GetBundleCatalogUrl() const { return m_bundle_catalog_url; }
     const std::wstring& GetBundleCatalogMirrors() const { return m_bundle_catalog_mirrors; }
     bool SetBundleCatalogUrl(std::wstring url);
+    const std::wstring& GetBundleCatalogProfiles() const { return m_bundle_catalog_profiles; }
+    bool SaveBundleCatalogMirror(const std::wstring& previous_url, const std::wstring& url,
+                                 const bundle_online::MirrorProfile& profile,
+                                 const bundle_online::Credentials& credentials);
+    bool RemoveBundleCatalogMirror(const std::wstring& url);
     std::wstring SongBundleIdForStyle(const std::wstring& name) const;
     SongSectionWriteResult SaveSongBundle(const std::wstring& song, const std::wstring& id);
     std::wstring AutomaticSongStyleName(const std::wstring& song) const;
@@ -139,6 +144,7 @@ private:
     IAIMPServiceThreads*           m_threads = nullptr;
     std::wstring m_bundle_catalog_url;
     std::wstring m_bundle_catalog_mirrors;
+    std::wstring m_bundle_catalog_profiles;
     IAIMPServiceConfig*            m_config  = nullptr;
     IAIMPServiceMUI*               m_mui     = nullptr;
     IAIMPServiceActionManager*     m_action_mgr = nullptr;

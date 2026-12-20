@@ -268,7 +268,7 @@ void SongBundleSync::StartDownload() {
                 result.result = Download::Result::NotListed;
                 return result;
             }
-            const auto bytes = bundle_online::DownloadBundle(*entry);
+            const auto bytes = bundle_online::DownloadBundle(*entry, source);
             if (!bytes.empty() && DecodeSongStyleBundle(bundle_online::DecodeBundleText(bytes),
                     result.name, result.theme, result.effects) && result.name == entry->name)
                 result.result = Download::Result::Ready;
@@ -388,18 +388,18 @@ std::wstring SongBundleSync::Status(const std::wstring& song) const {
         return m_plugin.Tr(L"SongBundleWriting", L"Writing to song...");
     const auto write = m_write_status.find(song);
     if (write != m_write_status.end() && !write->second.empty()) return write->second;
+    const auto manual = m_plugin.m_song_styles.assignments.find(song);
+    if (manual != m_plugin.m_song_styles.assignments.end() &&
+        m_plugin.m_song_styles.themes.count(manual->second))
+        return m_plugin.Tr(L"SongBundleOverride", L"Using the style assigned on this device.");
     const auto tag = m_tags.find(song);
     if (tag == m_tags.end() || tag->second.empty()) return {};
     const auto& id = tag->second;
     const auto note = m_write_status.find(id);
-    const auto manual = m_plugin.m_song_styles.assignments.find(song);
-    if (manual != m_plugin.m_song_styles.assignments.end() &&
-        m_plugin.m_song_styles.themes.count(manual->second) && manual->second != StyleForId(id))
-        return m_plugin.Tr(L"SongBundleOverride", L"Using the style assigned on this device.");
     const auto style = StyleForId(id);
     if (!style.empty())
         return note == m_write_status.end() ?
-            m_plugin.Tr(L"SongBundleTagged", L"Song bundle: ") + style : note->second;
+            m_plugin.Tr(L"SongBundleTagged", L"From the song tag") : note->second;
     if (m_downloading == id)
         return m_plugin.Tr(L"SongBundleDownloading", L"Downloading the song's bundle...");
     const auto failure = m_failures.find(id);

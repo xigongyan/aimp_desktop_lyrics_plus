@@ -27,10 +27,12 @@ struct BundleReport {
 };
 
 void ResizeTable(HWND list, int width, int height) {
-    const int available = std::max(0, width - GetSystemMetrics(SM_CXVSCROLL) - 4);
+    MoveWindow(list, 0, 0, width, height, TRUE);
+    RECT client{};
+    GetClientRect(list, &client);
+    const int available = std::max<LONG>(0, client.right);
     const int item = available / 5;
     const int status = available / 4;
-    MoveWindow(list, 0, 0, width, height, TRUE);
     ListView_SetColumnWidth(list, 0, item);
     ListView_SetColumnWidth(list, 1, available - item - status);
     ListView_SetColumnWidth(list, 2, status);
@@ -161,25 +163,25 @@ void OptionsFrame::LocalizeBundleAnalysisTable() {
     }
 }
 
+void OptionsFrame::UpdateBundleModeCaption() {
+    if (!m_bundle_mode_button) return;
+    const auto caption = m_bundle_online_mode ? Tr(L"BundleModeLocal", L"Local Analysis")
+                                              : Tr(L"BundleModeOnline", L"Online Library");
+    auto* text = S(caption.c_str());
+    if (!text) return;
+    m_bundle_mode_button->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, text);
+    text->Release();
+}
+
 void OptionsFrame::SetOnlineBundleMode(bool online) {
-    if (!m_bundle_online_panel) return;
+    if (!m_bundle_online_panel || online == m_bundle_online_mode) return;
     m_bundle_online_mode = online;
     if (m_bundle_local_drop_panel)
         m_bundle_local_drop_panel->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !online);
-    if (m_bundle_analysis_open)
-        m_bundle_analysis_open->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !online);
-    if (m_bundle_local_import)
-        m_bundle_local_import->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !online);
     m_bundle_local_files.clear();
     UpdateLocalBundleImportCaption();
     m_bundle_online_panel->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, online);
-    if (m_bundle_mode_button) {
-        const auto label = online ? Tr(L"BundleModeLocal", L"Local Analysis")
-                                  : Tr(L"BundleModeOnline", L"Online Library");
-        auto* text = S(label.c_str());
-        m_bundle_mode_button->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, text);
-        text->Release();
-    }
+    UpdateBundleModeCaption();
 
     const auto clear = [this] {
         PreviewBundle(0);
@@ -188,6 +190,7 @@ void OptionsFrame::SetOnlineBundleMode(bool online) {
             ListView_DeleteAllItems(m_bundle_analysis_results);
             ListView_RemoveAllGroups(m_bundle_analysis_results);
         }
+        UpdateBundleResultVisibility();
     };
     clear();
     if (online && !m_bundle_browser && m_bundle_online_panel->GetHandle()) {
@@ -206,7 +209,14 @@ void OptionsFrame::SetOnlineBundleMode(bool online) {
                 }
             }, clear, m_plugin ? m_plugin->GetBundleCatalogUrl() : std::wstring{},
             [this](const std::wstring& url) { return m_plugin && m_plugin->SetBundleCatalogUrl(url); },
-            m_plugin ? m_plugin->GetBundleCatalogMirrors() : std::wstring{});
+            m_plugin ? m_plugin->GetBundleCatalogMirrors() : std::wstring{},
+            [this](const std::wstring& previous, const std::wstring& url,
+                   const bundle_online::MirrorProfile& profile, const bundle_online::Credentials& credentials) {
+                return m_plugin && m_plugin->SaveBundleCatalogMirror(previous, url, profile, credentials);
+            },
+            [this](const std::wstring& url) { return m_plugin && m_plugin->RemoveBundleCatalogMirror(url); },
+            m_plugin ? bundle_online::DecodeMirrorProfiles(m_plugin->GetBundleCatalogProfiles()) :
+                       bundle_online::MirrorProfiles{});
     }
     if (m_bundle_browser) m_bundle_browser->SetActive(online);
 }
@@ -218,19 +228,40 @@ void OptionsFrame::OpenBundleAnalysis() {
 
 void OptionsFrame::UpdateLocalBundleImportCaption() {
     if (!m_bundle_local_import) return;
-    const auto caption = m_bundle_local_files.empty() ? Tr(L"BundleImportFiles", L"Import Files...")
-                                                      : Tr(L"BundleImportBatch", L"Import Batch");
-    auto* text = S(caption.c_str());
+    auto* text = S(Tr(L"BundleImportBatch", L"Import Batch").c_str());
     m_bundle_local_import->SetValueAsObject(AIMPUI_BUTTON_PROPID_CAPTION, text);
+    text->Release();
+    m_bundle_local_import->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, !m_bundle_local_files.empty());
+    if (!m_bundle_analysis_hint) return;
+    auto hint = m_bundle_local_files.empty() ? Tr(L"BundleDropCompact", L"Drop bundles or effect files")
+                                             : Tr(L"BundleBatchCount", L"%d files ready to import");
+    if (const auto count = hint.find(L"%d"); count != std::wstring::npos)
+        hint.replace(count, 2, std::to_wstring(m_bundle_local_files.size()));
+    text = S(hint.c_str());
+    m_bundle_analysis_hint->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
     text->Release();
 }
 
 void OptionsFrame::ImportLocalBundles() {
     const HWND owner = m_form ? m_form->GetHandle() : nullptr;
-    auto paths = m_bundle_local_files.empty() ? SelectBundleFiles(owner) : m_bundle_local_files;
+    auto paths = m_bundle_local_files;
     if (paths.empty()) return;
     ImportSongStyleFiles(owner, paths);
     AnalyzeBundles(paths);
+}
+
+void OptionsFrame::UpdateBundleResultVisibility() {
+    const bool has_results = m_bundle_analysis_results && ListView_GetItemCount(m_bundle_analysis_results) > 0;
+    if (m_bundle_analysis_results) {
+        ShowWindow(m_bundle_analysis_results, has_results ? SW_SHOW : SW_HIDE);
+        if (has_results) {
+            RECT bounds{};
+            if (GetClientRect(GetParent(m_bundle_analysis_results), &bounds))
+                ResizeTable(m_bundle_analysis_results, bounds.right, bounds.bottom);
+        }
+    }
+    if (m_bundle_result_hint)
+        m_bundle_result_hint->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !has_results);
 }
 
 void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& paths) {
@@ -348,6 +379,7 @@ void OptionsFrame::AnalyzeBundles(const std::vector<std::filesystem::path>& path
         }
     }
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    UpdateBundleResultVisibility();
     if (first_preview >= 0) {
         ListView_SetItemState(list, first_preview, LVIS_SELECTED, LVIS_SELECTED);
         ListView_EnsureVisible(list, first_preview, FALSE);

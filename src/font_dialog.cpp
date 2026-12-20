@@ -8,7 +8,14 @@
 
 namespace {
 
-enum ControlId { SearchId = 101, FamilyListId, PreviewId, StyleListId };
+enum ControlId { SearchId = 101, FamilyListId, PreviewId, StyleListId, SearchFrameId };
+constexpr int kWidth = 408;
+constexpr int kHeight = 410;
+constexpr int kMargin = 14;
+constexpr int kContentWidth = kWidth - 2 * kMargin;
+constexpr int kFooterTop = 369;
+constexpr int kFooterHeight = 26;
+constexpr int kFontRowHeight = 30;
 
 struct FontStyle {
     LONG weight;
@@ -73,7 +80,7 @@ public:
         switch (msg) {
         case WM_MEASUREITEM:
             if (wp == FamilyListId) {
-                reinterpret_cast<MEASUREITEMSTRUCT*>(lp)->itemHeight = self->Scale(34);
+                reinterpret_cast<MEASUREITEMSTRUCT*>(lp)->itemHeight = self->Scale(kFontRowHeight);
                 return TRUE;
             }
             break;
@@ -88,6 +95,9 @@ public:
         case WM_CLOSE:
             EndDialog(hwnd, IDCANCEL);
             return TRUE;
+        case WM_CTLCOLORSTATIC:
+            if (reinterpret_cast<HWND>(lp) != self->search_frame) break;
+            [[fallthrough]];
         case WM_CTLCOLORDLG:
             return reinterpret_cast<INT_PTR>(GetSysColorBrush(COLOR_WINDOW));
         }
@@ -104,6 +114,58 @@ private:
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
         if (control && ui_font) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(ui_font), FALSE);
         return control;
+    }
+
+    void CreateSearchField() {
+        constexpr int top = 12;
+        constexpr int height = 27;
+        constexpr int padding = 7;
+        // The native single-line edit draws at its own top inset. Center the
+        // edit inside a separate frame so selection and IME remain native.
+        search_frame = AddControl(0, L"STATIC", L"", WS_BORDER | SS_NOTIFY | WS_CLIPSIBLINGS,
+                                  SearchFrameId, kMargin, top, kContentWidth, height);
+        search = AddControl(0, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_CLIPSIBLINGS,
+                            SearchId, kMargin + padding, top, kContentWidth - 2 * padding, height);
+        int edit_height = Scale(18);
+        if (HDC dc = GetDC(search)) {
+            const auto previous = ui_font ? SelectObject(dc, ui_font) : nullptr;
+            TEXTMETRICW text_metrics{};
+            if (GetTextMetricsW(dc, &text_metrics)) edit_height = text_metrics.tmHeight + Scale(2);
+            if (previous) SelectObject(dc, previous);
+            ReleaseDC(search, dc);
+        }
+        edit_height = std::min(edit_height, Scale(height) - 2);
+        SetWindowPos(search, HWND_TOP, Scale(kMargin + padding), Scale(top) + (Scale(height) - edit_height) / 2,
+                     Scale(kContentWidth - 2 * padding), edit_height, SWP_NOACTIVATE);
+    }
+
+    void CreateFooter() {
+        constexpr int gap = 12;
+        constexpr int button_width = 102;
+        constexpr int style_width = kContentWidth - 2 * (button_width + gap);
+        style_list = AddControl(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
+                                StyleListId, kMargin, kFooterTop, style_width, 220);
+
+        RECT closed{};
+        GetWindowRect(style_list, &closed);
+        const auto item_height = SendMessageW(style_list, CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0);
+        if (item_height != CB_ERR) {
+            const int chrome = (std::max)(0, static_cast<int>(closed.bottom - closed.top - item_height));
+            const int desired_item_height = (std::max)(static_cast<int>(item_height), Scale(kFooterHeight) - chrome);
+            SendMessageW(style_list, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), desired_item_height);
+            GetWindowRect(style_list, &closed);
+        }
+        const int height = closed.bottom > closed.top
+            ? static_cast<int>(closed.bottom - closed.top) : Scale(kFooterHeight);
+        const auto add_button = [&](int id, const wchar_t* label, DWORD style, int x) {
+            HWND button = AddControl(0, L"BUTTON", label, WS_TABSTOP | style,
+                                     id, x, kFooterTop, button_width, kFooterHeight);
+            SetWindowPos(button, nullptr, 0, 0, Scale(button_width), height,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            return button;
+        };
+        accept = add_button(IDOK, text.accept.c_str(), BS_DEFPUSHBUTTON, kMargin + style_width + gap);
+        add_button(IDCANCEL, text.cancel.c_str(), BS_PUSHBUTTON, kWidth - kMargin - button_width);
     }
 
     void Init() {
@@ -140,10 +202,10 @@ private:
         const int frame_height = outer.bottom - outer.top - client.bottom;
         const int work_width = monitor.rcWork.right - monitor.rcWork.left;
         const int work_height = monitor.rcWork.bottom - monitor.rcWork.top;
-        dpi = (std::max)(1, (std::min)({dpi, (work_width - frame_width) * 96 / 450,
-                                      (work_height - frame_height) * 96 / 498}));
-        const int width = Scale(450) + frame_width;
-        const int height = Scale(498) + frame_height;
+        dpi = (std::max)(1, (std::min)({dpi, (work_width - frame_width) * 96 / kWidth,
+                                      (work_height - frame_height) * 96 / kHeight}));
+        const int width = Scale(kWidth) + frame_width;
+        const int height = Scale(kHeight) + frame_height;
         const int x = std::clamp(static_cast<int>((anchor.left + anchor.right - width) / 2),
             static_cast<int>(monitor.rcWork.left),
             (std::max)(static_cast<int>(monitor.rcWork.left), static_cast<int>(monitor.rcWork.right) - width));
@@ -153,19 +215,13 @@ private:
         SetWindowPos(dialog, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 
         ui_font = MakeFont(L"Segoe UI", Scale(14), FW_NORMAL, false);
-        search = AddControl(0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP,
-                            SearchId, 14, 16, 422, 32);
+        CreateSearchField();
         family_list = AddControl(0, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP |
             LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-            FamilyListId, 14, 62, 422, 274);
+            FamilyListId, kMargin, 51, kContentWidth, 241);
         preview = AddControl(0, L"STATIC", L"", WS_BORDER | SS_OWNERDRAW,
-                             PreviewId, 14, 354, 422, 60);
-        style_list = AddControl(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                                StyleListId, 14, 434, 138, 240);
-        accept = AddControl(0, L"BUTTON", text.accept.c_str(), BS_DEFPUSHBUTTON | WS_TABSTOP,
-                            IDOK, 170, 431, 124, 42);
-        AddControl(0, L"BUTTON", text.cancel.c_str(), BS_PUSHBUTTON | WS_TABSTOP,
-                   IDCANCEL, 312, 431, 124, 42);
+                             PreviewId, kMargin, 305, kContentWidth, 52);
+        CreateFooter();
         SendMessageW(dialog, DM_SETDEFID, IDOK, 0);
         SendMessageW(search, EM_SETLIMITTEXT, LF_FACESIZE - 1, 0);
 
@@ -269,6 +325,8 @@ private:
     bool OnCommand(int id, int code) {
         if (id == IDCANCEL) {
             EndDialog(dialog, IDCANCEL);
+        } else if (id == SearchFrameId && code == STN_CLICKED) {
+            SetFocus(search);
         } else if (id == SearchId && code == EN_CHANGE && !updating_search) {
             wchar_t query[LF_FACESIZE] = {};
             GetWindowTextW(search, query, LF_FACESIZE);
@@ -317,7 +375,7 @@ private:
             FillRect(item.hDC, &item.rcItem, brush);
             wchar_t name[LF_FACESIZE] = {};
             SendMessageW(item.hwndItem, LB_GETTEXT, item.itemID, reinterpret_cast<LPARAM>(name));
-            DrawTextSample(item, name, MakeFont(name, Scale(20), FW_NORMAL, false),
+            DrawTextSample(item, name, MakeFont(name, Scale(19), FW_NORMAL, false),
                 GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT), DT_LEFT);
             if (item.itemState & ODS_FOCUS) DrawFocusRect(item.hDC, &item.rcItem);
         }
@@ -342,6 +400,7 @@ private:
     int preview_size;
     int dpi = 96;
     HWND dialog = nullptr;
+    HWND search_frame = nullptr;
     HWND search = nullptr;
     HWND family_list = nullptr;
     HWND style_list = nullptr;

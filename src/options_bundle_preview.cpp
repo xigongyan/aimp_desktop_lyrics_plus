@@ -42,30 +42,63 @@ LyricData MakePreviewLyrics(const std::array<std::wstring, 3>& samples) {
 
 } // namespace
 
+void OptionsFrame::UpdateBundlePreviewLabels() {
+    if (m_bundle_preview_heading) {
+        auto title = Tr(L"BundlePreviewHeading", L"Bundle preview");
+        if (!m_bundle_preview_name.empty()) title += L"   \u00B7   " + m_bundle_preview_name;
+        auto* text = S(title.c_str());
+        m_bundle_preview_heading->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
+        text->Release();
+    }
+    if (m_bundle_preview_hint) {
+        const auto hint = m_bundle_preview_failed ? Tr(L"BundlePreviewFailed", L"Could not preview this bundle.")
+                                                   : Tr(L"BundlePreviewHint", L"Select a bundle to preview sample lyrics");
+        auto* text = S(hint.c_str());
+        m_bundle_preview_hint->SetValueAsObject(AIMPUI_LABEL_PROPID_TEXT, text);
+        text->Release();
+        m_bundle_preview_hint->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, !m_bundle_preview_id);
+    }
+}
+
 void OptionsFrame::PreviewBundle(size_t id) {
     if (id && id == m_bundle_preview_id) return;
     m_bundle_preview_id = 0;
-    if (!id || id > m_bundle_preview_paths.size() || !m_bundle_preview_panel || !m_lyrics) {
-        m_bundle_preview.reset();
-        return;
-    }
+    m_bundle_preview_failed = false;
+    m_bundle_preview_name.clear();
+    if (m_bundle_preview) m_bundle_preview->Hide();
+    UpdateBundlePreviewLabels();
+    if (!id || id > m_bundle_preview_paths.size() || !m_bundle_preview_panel || !m_lyrics) return;
+    const auto fail = [this] {
+        m_bundle_preview_failed = true;
+        UpdateBundlePreviewLabels();
+    };
 
     std::wstring name;
     LyricTheme theme;
     EffectPack pack;
-    if (m_bundle_preview) m_bundle_preview->Hide();
-    if (!ImportSongStyleBundle(m_bundle_preview_paths[id - 1].c_str(), name, theme, pack)) return;
+    if (!ImportSongStyleBundle(m_bundle_preview_paths[id - 1].c_str(), name, theme, pack)) {
+        fail();
+        return;
+    }
     auto registry = m_lyrics->GetEffects();
-    if (!registry.Add(pack)) return;
+    if (!registry.Add(pack)) {
+        fail();
+        return;
+    }
 
-    if (!m_bundle_preview) {
+    if (!m_bundle_preview || !IsWindow(m_bundle_preview->Hwnd())) {
         const HWND host = m_bundle_preview_panel->GetHandle();
-        if (!host) return;
+        if (!host) {
+            fail();
+            return;
+        }
         auto preview = std::make_unique<LyricsWindow>();
         if (!preview->CreatePreview(host) ||
             !SetWindowSubclass(host, PreviewHostProc, kBundlePreviewHostSubclass,
-                               reinterpret_cast<DWORD_PTR>(preview->Hwnd())))
+                               reinterpret_cast<DWORD_PTR>(preview->Hwnd()))) {
+            fail();
             return;
+        }
         m_bundle_preview = std::move(preview);
     }
 
@@ -77,5 +110,7 @@ void OptionsFrame::PreviewBundle(size_t id) {
         Tr(L"BundlePreviewLineThree", L"Let the last note shine")
     }));
     m_bundle_preview_id = id;
+    m_bundle_preview_name = std::move(name);
+    UpdateBundlePreviewLabels();
     m_bundle_preview->StartPreview(3 * kPreviewLineMs);
 }

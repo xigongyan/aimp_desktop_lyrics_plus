@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## [v2.1.2]
+
+- Add a mirror connection dialog with connection testing, HTTP and HTTPS support, and authentication for HTTPS WebDAV mirrors.
+- Name, edit, and delete mirror addresses, confirm before restoring the default, and keep the dropdown readable on first open.
+- Align the bundle page and keep preview dimensions fixed. Streamline Song Styles and the section editor, including unsaved-change prompts. Compact the font and mirror dialogs.
+- Expand the catalog's descriptions to cover the design of each lyric bundle.
+
 ## [v2.1.1]
 
 - Save a subtitle bundle ID in a song's audio tags, and resolve it after the locally assigned style.

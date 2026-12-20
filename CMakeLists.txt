@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(aimp_desktop_lyrics_plus VERSION 2.1.1 LANGUAGES C CXX)
+project(aimp_desktop_lyrics_plus VERSION 2.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -114,6 +114,8 @@ add_library(aimp_desktop_lyrics_plus SHARED
     src/options_bundle_analysis.cpp
     src/online_bundle_browser.cpp
     src/online_bundle_browser.h
+    src/mirror_connection_dialog.cpp
+    src/mirror_connection_dialog.h
     src/online_bundle_catalog.cpp
     src/online_bundle_catalog.h
     src/options_bundle_preview.cpp
@@ -129,6 +131,7 @@ target_link_libraries(aimp_desktop_lyrics_plus
     ole32
     winhttp
     bcrypt
+    advapi32
     tag
 )
 target_compile_definitions(aimp_desktop_lyrics_plus PRIVATE

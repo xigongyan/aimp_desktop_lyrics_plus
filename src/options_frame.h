@@ -85,7 +85,10 @@ private:
     static LRESULT CALLBACK BundleTableProc(HWND host, UINT message, WPARAM wp, LPARAM lp,
                                            UINT_PTR subclass, DWORD_PTR context);
     void PreviewBundle(size_t id);
+    void UpdateBundlePreviewLabels();
+    void UpdateBundleResultVisibility();
     void SetOnlineBundleMode(bool online);
+    void UpdateBundleModeCaption();
     void OpenBundleAnalysis();
     void AnalyzeBundles(const std::vector<std::filesystem::path>& paths);
     std::vector<std::filesystem::path> SelectBundleFiles(HWND owner);
@@ -156,13 +159,19 @@ private:
     HWND m_bundle_analysis_results = nullptr;
     IAIMPUIWinControl* m_bundle_preview_panel = nullptr;
     IAIMPUILabel* m_bundle_preview_hint = nullptr;
+    IAIMPUILabel* m_bundle_preview_heading = nullptr;
+    IAIMPUILabel* m_bundle_result_heading = nullptr;
+    IAIMPUILabel* m_bundle_result_hint = nullptr;
+    std::wstring m_bundle_preview_name;
+    bool m_bundle_preview_failed = false;
     std::unique_ptr<LyricsWindow> m_bundle_preview;
     std::vector<std::filesystem::path> m_bundle_preview_paths;
     size_t m_bundle_preview_id = 0;
     HWND m_bundle_analysis_drop_window = nullptr;
     ChangeEvents m_bundle_analysis_open_events;
-    IAIMPUIWinControl* m_song_style_controls[20] = {};
-    ChangeEvents m_song_style_events[20];
+    IAIMPUIWinControl* m_song_style_controls[22] = {};
+    ChangeEvents m_song_style_events[22];
+    IAIMPUIWinControl* m_song_bundle_notice_row = nullptr;
     std::vector<SongEntry> m_songs;
     std::vector<std::wstring> m_song_search_labels;
     std::vector<int> m_song_results;

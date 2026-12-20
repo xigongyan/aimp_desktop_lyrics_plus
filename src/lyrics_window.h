@@ -177,6 +177,7 @@ private:
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
+    void UpdatePreviewFit();
     LRESULT HandlePreviewMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     bool CreateWindowHost(int width, int height, HWND preview_parent);
 
@@ -209,6 +210,7 @@ private:
     bool m_embedded_preview = false;
     int m_preview_duration_ms = 0;
     ULONGLONG m_preview_epoch = 0;
+    float m_preview_fit_scale = 1.0f;
     int m_preview_position_ms = 0;
     int  m_width = 800, m_height = 120;
     float m_dpi_scale = 1.0f;

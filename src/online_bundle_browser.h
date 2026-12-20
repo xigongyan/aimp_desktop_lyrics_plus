@@ -7,6 +7,7 @@
 #include <string>
 #include <optional>
 #include "online_bundle_catalog.h"
+#include "mirror_connection_dialog.h"
 
 class OnlineBundleBrowser {
 public:
@@ -16,7 +17,9 @@ public:
     using SaveMirror = std::function<bool(const std::wstring&)>;
 
     OnlineBundleBrowser(HWND host, Translate translate, BundleAction action, std::function<void()> clear,
-                        std::wstring mirror = {}, SaveMirror save = {}, std::wstring mirrors = {});
+                        std::wstring mirror = {}, SaveMirror save = {}, std::wstring mirrors = {},
+                        StoreMirror save_profile = {}, SaveMirror remove = {},
+                        bundle_online::MirrorProfiles profiles = {});
     ~OnlineBundleBrowser();
     void SetActive(bool active);
     void Localize();

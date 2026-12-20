@@ -35,7 +35,8 @@ constexpr UINT_PTR kBundleAnalysisDropSubclass = 2;
 enum SongStyleControl {
     StyleName, SaveStyle, SavedLabel, SavedStyle, EditStyleButton, DeleteStyle, ExportStyle,
     DefaultLabel, DefaultStyle, SearchSongLabel, SearchSong, RefreshSongs, AssignmentLabel, AssignedStyle, EditSections,
-    ExportBundleReference, WriteSongBundle, RetrySongBundle, AutoSongBundles, SongBundleNotice
+    ExportBundleReference, WriteSongBundle, RetrySongBundle, AutoSongBundles, SongBundleNotice,
+    SongSettingsHeading, StyleLibraryHeading
 };
 
 struct SongStyleCaption {
@@ -52,7 +53,8 @@ constexpr SongStyleCaption kSongCaptions[] = {
     {L"AssignedSongStyle", L"Style"}, {}, {L"EditSections", L"Sections"},
     {L"ExportBundleReference", L"Export Bundle Reference"},
     {L"WriteSongBundle", L"Write to Song"}, {L"RetrySongBundle", L"Retry Download"},
-    {L"AutoSongBundles", L"Auto-download missing song bundles"}, {}
+    {L"AutoSongBundles", L"Auto-download missing song bundles"}, {},
+    {L"SongSettingsHeading", L"Song settings"}, {L"StyleLibraryHeading", L"Style library"}
 };
 
 int SelectedItem(IAIMPUIWinControl* control) {
@@ -153,10 +155,10 @@ IAIMPString* OptionsFrame::S(const wchar_t* s) {
     return str;
 }
 
-static void top_ctl(IUnknown* c, int w, int h, int marginTop = 0) {
+static void top_ctl(IUnknown* c, int w, int h, int marginTop = 0, int horizontalMargin = 0) {
     TAIMPUIControlPlacement pl = {};
     pl.Alignment = ualTop;
-    pl.AlignmentMargins.top = marginTop;
+    pl.AlignmentMargins = {horizontalMargin, marginTop, horizontalMargin, 0};
     pl.Bounds.right = w; pl.Bounds.bottom = h;
     ((IAIMPUIControl*)c)->SetPlacement(pl);
 }
@@ -731,6 +733,11 @@ void OptionsFrame::ReleaseSongStyleControls() {
     m_bundle_preview_paths.clear();
     m_bundle_preview_id = 0;
     release(m_bundle_preview_hint);
+    release(m_bundle_preview_heading);
+    release(m_bundle_result_heading);
+    release(m_bundle_result_hint);
+    m_bundle_preview_name.clear();
+    m_bundle_preview_failed = false;
     release(m_bundle_preview_panel);
     release(m_bundle_analysis_open);
     release(m_bundle_analysis_hint);
@@ -739,6 +746,7 @@ void OptionsFrame::ReleaseSongStyleControls() {
     release(m_bundle_local_import);
     m_bundle_local_import_events.cb = {};
     m_bundle_local_files.clear();
+    release(m_song_bundle_notice_row);
     for (auto*& control : m_song_style_controls) {
         if (control) control->Release();
         control = nullptr;
@@ -762,15 +770,12 @@ void OptionsFrame::LocalizeSongStyles() {
     };
     caption(m_tab_song_styles, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabSongStyles", L"Song Styles");
     caption(m_tab_bundle_analysis, AIMPUI_TABSHEET_PROPID_CAPTION, L"TabBundleAnalysis", L"Bundles");
-    caption(m_bundle_analysis_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundleAnalysisDropHint",
-            L"Drop files to analyze, then choose Import Batch");
-    caption(m_bundle_analysis_open, AIMPUI_BUTTON_PROPID_CAPTION, L"BundleAnalysisOpen", L"Open File...");
-    caption(m_bundle_preview_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundlePreviewHint",
-            L"Select a bundle to preview sample lyrics");
+    caption(m_bundle_analysis_open, AIMPUI_BUTTON_PROPID_CAPTION, L"BundleChooseFiles", L"Choose Files...");
+    UpdateBundleModeCaption();
+    caption(m_bundle_result_heading, AIMPUI_LABEL_PROPID_TEXT, L"BundleResultsHeading", L"Check results");
+    caption(m_bundle_result_hint, AIMPUI_LABEL_PROPID_TEXT, L"BundleResultsEmpty", L"No results yet.");
+    UpdateBundlePreviewLabels();
     if (m_bundle_browser) m_bundle_browser->Localize();
-    caption(m_bundle_mode_button, AIMPUI_BUTTON_PROPID_CAPTION,
-            m_bundle_online_mode ? L"BundleModeLocal" : L"BundleModeOnline",
-            m_bundle_online_mode ? L"Local Analysis" : L"Online Library");
     LocalizeBundleAnalysisTable();
     UpdateLocalBundleImportCaption();
     for (int i = 0; i < static_cast<int>(std::size(kSongCaptions)); ++i) {
@@ -779,7 +784,8 @@ void OptionsFrame::LocalizeSongStyles() {
         int prop = AIMPUI_BUTTON_PROPID_CAPTION;
         if (i == AutoSongBundles) prop = AIMPUI_CHECKBOX_PROPID_CAPTION;
         if (i == StyleName) prop = AIMPUI_EDIT_PROPID_TEXTHINT;
-        if (i == DefaultLabel || i == SearchSongLabel || i == AssignmentLabel)
+        if (i == DefaultLabel || i == SearchSongLabel || i == AssignmentLabel ||
+            i == SongSettingsHeading || i == StyleLibraryHeading)
             prop = AIMPUI_LABEL_PROPID_TEXT;
         caption(m_song_style_controls[i], prop, info.key, info.english);
     }
@@ -912,6 +918,7 @@ void OptionsFrame::SyncSongAssignment() {
     if (m_refreshing_song_styles || !combo || !m_plugin) return;
     const int song = SelectedSong();
     int index = 0;
+    bool failed = false;
     auto automatic_name = Tr(L"GlobalStyle", L"Global style");
     if (song >= 0) {
         const auto& id = m_songs[song].id;
@@ -921,7 +928,8 @@ void OptionsFrame::SyncSongAssignment() {
         const auto style = assigned == assignments.end() ? m_style_names.end()
             : std::find(m_style_names.begin(), m_style_names.end(), assigned->second);
         if (style != m_style_names.end()) index = static_cast<int>(style - m_style_names.begin()) + 1;
-        if (m_plugin->HasFailedSongBundle(id)) {
+        failed = m_plugin->HasFailedSongBundle(id);
+        if (failed) {
             automatic_name = Tr(L"SongBundleFollowTag", L"Follow song or default");
         } else {
             const auto resolved = m_plugin->AutomaticSongStyleName(id);
@@ -934,10 +942,17 @@ void OptionsFrame::SyncSongAssignment() {
     if (label) static_cast<IAIMPUIBaseComboBox*>(combo)->SetItem(0, label.Get());
     combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_ITEMINDEX, index);
     combo->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
-    for (const auto id : {EditSections, WriteSongBundle, RetrySongBundle})
+    for (const auto id : {EditSections, WriteSongBundle})
         if (auto* button = m_song_style_controls[id])
             button->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, song >= 0);
     const auto status = song >= 0 ? m_plugin->SongBundleStatus(m_songs[song].id) : std::wstring{};
+    const bool can_retry = failed && index == 0 && m_plugin->AutoSongBundles();
+    if (auto* retry = m_song_style_controls[RetrySongBundle]) {
+        retry->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, can_retry);
+        retry->SetValueAsInt32(AIMPUI_CONTROL_PROPID_ENABLED, can_retry);
+    }
+    if (m_song_bundle_notice_row)
+        m_song_bundle_notice_row->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, can_retry || !status.empty());
     if (auto* notice = m_song_style_controls[SongBundleNotice]) {
         Microsoft::WRL::ComPtr<IAIMPString> text;
         text.Attach(S(status.c_str()));
@@ -1601,7 +1616,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
 
     static_assert(std::size(kSongCaptions) == std::size(m_song_style_controls));
     auto add_song_control = [&](IAIMPUIWinControl* parent, SongStyleControl id, const IID& iid,
-                                 int width, bool interactive) {
+                                 int width, bool interactive, int bottom_margin = 0) {
         auto*& control = m_song_style_controls[id];
         auto* name = S((L"song_styles_" + std::to_wstring(id)).c_str());
         auto* events = interactive ? &m_song_style_events[id] : nullptr;
@@ -1609,7 +1624,7 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         m_ui_svc->CreateControl(m_form, parent, name, events, iid, reinterpret_cast<void**>(&control));
         name->Release();
         if (!control) return;
-        left_ctl(control, width, 24, 5, 1);
+        left_ctl(control, width, 24, 5, 1, bottom_margin);
         if (iid == IID_IAIMPUIComboBox) {
             control->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_LIST);
         } else if (iid == IID_IAIMPUIEdit) {
@@ -1618,7 +1633,59 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
     };
     IAIMPUIWinControl* profile_row = nullptr;
     constexpr int song_action_width = 82;
-    if (add_row(m_tab_song_styles, L"saved_song_styles", 28, 8, &profile_row, 442)) {
+    constexpr int song_picker_row_height = 28;
+    constexpr int song_picker_height = 22;
+    constexpr int song_action_bottom_margin = song_picker_row_height - 1 - song_picker_height;
+    const auto add_song_heading = [&](const wchar_t* name, SongStyleControl id, int top_margin) {
+        if (!add_row(m_tab_song_styles, name, 23, top_margin, &profile_row, 442)) return;
+        profile_row->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDER_BOTTOM);
+        add_song_control(profile_row, id, IID_IAIMPUILabel, 430, false);
+        if (auto* label = m_song_style_controls[id]) {
+            label->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTSTYLE, AIMPUI_FLAGS_FONT_BOLD);
+            label->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+        }
+        profile_row->Release();
+    };
+
+    add_song_heading(L"song_settings_heading", SongSettingsHeading, 8);
+    if (add_row(m_tab_song_styles, L"song_search", song_picker_row_height, 8, &profile_row, 442)) {
+        add_song_control(profile_row, SearchSongLabel, IID_IAIMPUILabel, 110, false);
+        add_song_control(profile_row, SearchSong, IID_IAIMPUIComboBox, 233, true);
+        add_song_control(profile_row, RefreshSongs, IID_IAIMPUIButton, song_action_width, true, song_action_bottom_margin);
+        if (auto* combo = m_song_style_controls[SearchSong]) {
+            combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_EDIT);
+            combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_AUTOCOMPLETE, 0);
+        }
+        profile_row->Release();
+    }
+    if (add_row(m_tab_song_styles, L"song_assignment", song_picker_row_height, 4, &profile_row, 442)) {
+        add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 110, false);
+        add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 233, true);
+        add_song_control(profile_row, EditSections, IID_IAIMPUIButton, song_action_width, true, song_action_bottom_margin);
+        profile_row->Release();
+    }
+
+    if (add_row(m_tab_song_styles, L"song_bundle_notice", 33, 0, &m_song_bundle_notice_row, 442)) {
+        add_song_control(m_song_bundle_notice_row, RetrySongBundle, IID_IAIMPUIButton, 82, true);
+        if (auto* retry = m_song_style_controls[RetrySongBundle])
+            right_ctl(retry, 82, 24, 2, 4, 5);
+        add_song_control(m_song_bundle_notice_row, SongBundleNotice, IID_IAIMPUILabel, 230, false);
+        if (auto* notice = m_song_style_controls[SongBundleNotice]) {
+            fill_ctl(notice, 120, 5);
+            notice->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
+            notice->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+        }
+        m_song_bundle_notice_row->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, 0);
+    }
+    if (add_row(m_tab_song_styles, L"write_song_bundle", 28, 2, &profile_row, 442)) {
+        add_song_control(profile_row, WriteSongBundle, IID_IAIMPUIButton, 110, true);
+        if (auto* write = m_song_style_controls[WriteSongBundle])
+            left_ctl(write, 110, 24, 120, 1, 2);
+        profile_row->Release();
+    }
+
+    add_song_heading(L"style_library_heading", StyleLibraryHeading, 12);
+    if (add_row(m_tab_song_styles, L"saved_song_styles", 28, 4, &profile_row, 442)) {
         add_song_control(profile_row, SavedLabel, IID_IAIMPUILabel, 110, false);
         add_song_control(profile_row, SavedStyle, IID_IAIMPUIComboBox, 233, true);
         profile_row->Release();
@@ -1627,47 +1694,49 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
         add_song_control(profile_row, EditStyleButton, IID_IAIMPUIButton, 91, true);
         add_song_control(profile_row, DeleteStyle, IID_IAIMPUIButton, 91, true);
         add_song_control(profile_row, ExportStyle, IID_IAIMPUIButton, 91, true);
+        for (const auto id : {EditStyleButton, DeleteStyle, ExportStyle}) {
+            if (auto* button = m_song_style_controls[id])
+                left_ctl(button, 72, 24, id == EditStyleButton ? 120 : 5, 1, 2);
+        }
         profile_row->Release();
     }
-    if (add_row(m_tab_song_styles, L"default_song_style", 28, 10, &profile_row, 442)) {
+    if (add_row(m_tab_song_styles, L"default_song_style", 28, 4, &profile_row, 442)) {
         add_song_control(profile_row, DefaultLabel, IID_IAIMPUILabel, 110, false);
         add_song_control(profile_row, DefaultStyle, IID_IAIMPUIComboBox, 233, true);
         profile_row->Release();
     }
-    if (add_row(m_tab_song_styles, L"song_search", 28, 8, &profile_row, 442)) {
-        add_song_control(profile_row, SearchSongLabel, IID_IAIMPUILabel, 110, false);
-        add_song_control(profile_row, SearchSong, IID_IAIMPUIComboBox, 233, true);
-        add_song_control(profile_row, RefreshSongs, IID_IAIMPUIButton, song_action_width, true);
-        if (auto* combo = m_song_style_controls[SearchSong]) {
-            combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_STYLE, AIMPUI_COMBOBOX_STYLE_EDIT);
-            combo->SetValueAsInt32(AIMPUI_COMBOBOX_PROPID_AUTOCOMPLETE, 0);
-        }
-        profile_row->Release();
-    }
-    if (add_row(m_tab_song_styles, L"song_assignment", 28, 4, &profile_row, 442)) {
-        add_song_control(profile_row, AssignmentLabel, IID_IAIMPUILabel, 110, false);
-        add_song_control(profile_row, AssignedStyle, IID_IAIMPUIComboBox, 233, true);
-        add_song_control(profile_row, EditSections, IID_IAIMPUIButton, song_action_width, true);
-        profile_row->Release();
-    }
-
-    if (add_row(m_tab_song_styles, L"write_song_bundle", 28, 5, &profile_row, 442)) {
-        add_song_control(profile_row, WriteSongBundle, IID_IAIMPUIButton, 110, true);
-        add_song_control(profile_row, RetrySongBundle, IID_IAIMPUIButton, 110, true);
-        add_song_control(profile_row, AutoSongBundles, IID_IAIMPUICheckBox, 202, true);
-        profile_row->Release();
-    }
-    if (add_row(m_tab_song_styles, L"song_bundle_notice", 26, 2, &profile_row, 442)) {
-        add_song_control(profile_row, SongBundleNotice, IID_IAIMPUILabel, 430, false);
-        profile_row->Release();
-    }
-    if (add_row(m_tab_song_styles, L"style_reference_export", 28, 8, &profile_row, 442)) {
+    if (add_row(m_tab_song_styles, L"song_bundle_preferences", 30, 14, &profile_row, 442)) {
+        add_song_control(profile_row, AutoSongBundles, IID_IAIMPUICheckBox, 244, true);
         add_song_control(profile_row, ExportBundleReference, IID_IAIMPUIButton, 170, true);
+        if (auto* export_reference = m_song_style_controls[ExportBundleReference])
+            right_ctl(export_reference, 170, 24, 2, 1, 4);
         profile_row->Release();
     }
 
-    IAIMPUIWinControl* analysis_row = nullptr;
-    if (auto* zone = add_row(m_tab_bundle_analysis, L"bundle_analysis_drop", 56, 8, &m_bundle_local_drop_panel, 442)) {
+    auto add_bundle_control = [&](IAIMPUIWinControl* parent, const wchar_t* id, const IID& iid,
+                                  ChangeEvents* events, void** out) {
+        auto* name = S(id);
+        m_ui_svc->CreateControl(m_form, parent, name, events, iid, out);
+        name->Release();
+    };
+    constexpr int bundle_width = 442;
+    constexpr int bundle_gutter = 6;
+    IAIMPUIWinControl* bundle_row = nullptr;
+    const auto add_bundle_row = [&](const wchar_t* name, int height, int top_margin,
+                                    IAIMPUIWinControl** out) {
+        auto* row = add_row(m_tab_bundle_analysis, name, height, top_margin, out, bundle_width);
+        if (row) top_ctl(row, bundle_width, height, top_margin, bundle_gutter);
+        return row;
+    };
+    if (add_bundle_row(L"bundle_navigation", 29, 6, &bundle_row)) {
+        m_bundle_mode_events.cb = [this](IUnknown*) { SetOnlineBundleMode(!m_bundle_online_mode); };
+        add_bundle_control(bundle_row, L"bundle_mode", IID_IAIMPUIButton, &m_bundle_mode_events,
+                           reinterpret_cast<void**>(&m_bundle_mode_button));
+        if (m_bundle_mode_button) right_ctl(m_bundle_mode_button, 118, 24, 0, 1, 4);
+        bundle_row->Release();
+    }
+
+    if (auto* zone = add_bundle_row(L"bundle_analysis_drop", 34, 4, &m_bundle_local_drop_panel)) {
         const HWND window = zone->GetHandle();
         if (window && SetWindowSubclass(window, SongStyleDropProc, kBundleAnalysisDropSubclass,
                                         reinterpret_cast<DWORD_PTR>(this))) {
@@ -1675,41 +1744,37 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             DragAcceptFiles(window, TRUE);
         }
         zone->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
-        auto* name = S(L"bundle_analysis_hint");
-        m_ui_svc->CreateControl(m_form, zone, name, nullptr, IID_IAIMPUILabel,
-                                reinterpret_cast<void**>(&m_bundle_analysis_hint));
-        name->Release();
+        m_bundle_analysis_open_events.cb = [this](IUnknown*) { OpenBundleAnalysis(); };
+        m_bundle_local_import_events.cb = [this](IUnknown*) { ImportLocalBundles(); };
+        add_bundle_control(zone, L"bundle_local_import", IID_IAIMPUIButton, &m_bundle_local_import_events,
+                           reinterpret_cast<void**>(&m_bundle_local_import));
+        add_bundle_control(zone, L"bundle_analysis_open", IID_IAIMPUIButton, &m_bundle_analysis_open_events,
+                           reinterpret_cast<void**>(&m_bundle_analysis_open));
+        add_bundle_control(zone, L"bundle_analysis_hint", IID_IAIMPUILabel, nullptr,
+                           reinterpret_cast<void**>(&m_bundle_analysis_hint));
+        if (m_bundle_local_import) right_ctl(m_bundle_local_import, 87, 24, 5, 4, 4);
+        if (m_bundle_analysis_open) right_ctl(m_bundle_analysis_open, 100, 24, 5, 4, 4);
         if (m_bundle_analysis_hint) {
-            fill_ctl(m_bundle_analysis_hint, 8, 8);
-            m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGN, AIMPUI_ALIGN_CENTER);
+            fill_ctl(m_bundle_analysis_hint, 8, 3);
             m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
             m_bundle_analysis_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
         }
     }
-    if (add_row(m_tab_bundle_analysis, L"bundle_analysis_commands", 28, 6, &analysis_row, 442)) {
-        auto* name = S(L"bundle_analysis_open");
-        m_bundle_analysis_open_events.cb = [this](IUnknown*) { OpenBundleAnalysis(); };
-        m_ui_svc->CreateControl(m_form, analysis_row, name, &m_bundle_analysis_open_events, IID_IAIMPUIButton,
-                                reinterpret_cast<void**>(&m_bundle_analysis_open));
-        name->Release();
-        if (m_bundle_analysis_open) left_ctl(m_bundle_analysis_open, 100, 24, 5, 1);
-        auto* import_name = S(L"bundle_local_import");
-        m_bundle_local_import_events.cb = [this](IUnknown*) { ImportLocalBundles(); };
-        m_ui_svc->CreateControl(m_form, analysis_row, import_name, &m_bundle_local_import_events, IID_IAIMPUIButton,
-                                reinterpret_cast<void**>(&m_bundle_local_import));
-        import_name->Release();
-        if (m_bundle_local_import) left_ctl(m_bundle_local_import, 102, 24, 5, 1);
-        auto* mode_name = S(L"bundle_analysis_mode");
-        m_bundle_mode_events.cb = [this](IUnknown*) { SetOnlineBundleMode(!m_bundle_online_mode); };
-        m_ui_svc->CreateControl(m_form, analysis_row, mode_name, &m_bundle_mode_events, IID_IAIMPUIButton,
-                                reinterpret_cast<void**>(&m_bundle_mode_button));
-        mode_name->Release();
-        if (m_bundle_mode_button) left_ctl(m_bundle_mode_button, 115, 24, 5, 1);
-        analysis_row->Release();
-    }
-    if (auto* panel = add_row(m_tab_bundle_analysis, L"bundle_online", 156, 6, &m_bundle_online_panel, 442))
+    if (auto* panel = add_bundle_row(L"bundle_online", 144, 4, &m_bundle_online_panel))
         panel->SetValueAsInt32(AIMPUI_CONTROL_PROPID_VISIBLE, 0);
-    if (auto* panel = add_row(m_tab_bundle_analysis, L"bundle_preview", 108, 6, &m_bundle_preview_panel, 442)) {
+
+    const auto add_bundle_heading = [&](const wchar_t* id, IAIMPUILabel** out) {
+        if (!add_bundle_row(id, 22, 5, &bundle_row)) return;
+        add_bundle_control(bundle_row, L"heading", IID_IAIMPUILabel, nullptr, reinterpret_cast<void**>(out));
+        if (*out) {
+            fill_ctl(*out);
+            (*out)->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTSTYLE, AIMPUI_FLAGS_FONT_BOLD);
+            (*out)->SetValueAsInt32(AIMPUI_LABEL_PROPID_TEXTALIGNVERT, AIMPUI_ALIGN_CENTER);
+        }
+        bundle_row->Release();
+    };
+    add_bundle_heading(L"bundle_preview_heading", &m_bundle_preview_heading);
+    if (auto* panel = add_bundle_row(L"bundle_preview", 96, 2, &m_bundle_preview_panel)) {
         panel->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, AIMPUI_FLAGS_BORDERS_ALL);
         auto* name = S(L"bundle_preview_hint");
         m_ui_svc->CreateControl(m_form, panel, name, nullptr, IID_IAIMPUILabel,
@@ -1722,15 +1787,20 @@ HWND OptionsFrame::CreateFrame(HWND parent) {
             m_bundle_preview_hint->SetValueAsInt32(AIMPUI_LABEL_PROPID_WORDWRAP, 1);
         }
     }
+    add_bundle_heading(L"bundle_result_heading", &m_bundle_result_heading);
     auto* analysis_results_id = S(L"bundle_analysis_results");
     IAIMPUIWinControl* analysis_results_host = nullptr;
     m_ui_svc->CreateControl(m_form, m_tab_bundle_analysis, analysis_results_id, nullptr, IID_IAIMPUIPanel,
                             reinterpret_cast<void**>(&analysis_results_host));
     analysis_results_id->Release();
     if (analysis_results_host) {
-        fill_ctl(analysis_results_host, 6, 6, 6);
+        fill_ctl(analysis_results_host, bundle_gutter, bundle_gutter, 4);
         analysis_results_host->SetValueAsInt32(AIMPUI_PANEL_PROPID_BORDERS, 0);
         CreateBundleAnalysisTable(analysis_results_host);
+        add_bundle_control(analysis_results_host, L"bundle_results_empty", IID_IAIMPUILabel, nullptr,
+                           reinterpret_cast<void**>(&m_bundle_result_hint));
+        if (m_bundle_result_hint) top_ctl(m_bundle_result_hint, bundle_width, 22, 2);
+        UpdateBundleResultVisibility();
         analysis_results_host->Release();
     }
 

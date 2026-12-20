@@ -47,7 +47,7 @@ LyricFrameLayout LyricsWindow::BuildFrameLayout(int w, int h) const {
         // left-aligned to right-aligned across the line's display duration.
         auto pan_offset = [&](float text_w) -> float {
             const float d = text_w - layout_width;
-            if (d <= 0.0f) return 0.0f;
+            if (d <= 0.0f || m_embedded_preview) return 0.0f;
             // Lines whose display gap exceeds 3 s hold still for 0.5 s at
             // both ends, then scroll across the remaining time.
             float dur  = pan_duration;

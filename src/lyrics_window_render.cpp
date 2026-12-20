@@ -94,7 +94,12 @@ void LyricsWindow::Render() {
         const auto transform = D2D1::Matrix3x2F::Scale(placement.scale, placement.scale, center) *
                                D2D1::Matrix3x2F::Translation(placement.x, placement.y);
         const auto& previous = *D2D1::Matrix3x2F::ReinterpretBaseType(&previous_transform);
-        target->SetTransform(transform * previous);
+        if (m_embedded_preview && m_preview_fit_scale < 1.0f) {
+            const auto fit = D2D1::Matrix3x2F::Scale(m_preview_fit_scale, m_preview_fit_scale, center);
+            target->SetTransform(transform * fit * previous);
+        } else {
+            target->SetTransform(transform * previous);
+        }
         draw_outlined(line.text, m_fmt_current, block.original, placement.opacity,
                       live ? &line.words : nullptr, block.elapsed_ms, block.duration_ms,
                       placement.bloom, *block.reveal, block.reverse_style);

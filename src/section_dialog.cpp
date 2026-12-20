@@ -10,9 +10,10 @@
 #include <sstream>
 
 namespace {
-enum ControlId { Marks = 100, CueTime, SectionName, Mode, Store = 106, Remove, Preview, Import, Export, LyricList, OpenLrc, Reveal, ReverseStyle };
+enum ControlId { Marks = 100, CueTime, SectionName, Mode, Store = 106, Remove, Preview, Import, Export, LyricList, OpenLrc, Reveal, ReverseStyle, PreviewHint };
 using EffectChoices = std::vector<std::pair<std::wstring, std::wstring>>;
 constexpr UINT_PTR kRetryTagSaveTimer = 1;
+constexpr UINT_PTR kPreviewStateTimer = 2;
 
 std::wstring TimeText(int ms) {
     std::wostringstream out;
@@ -38,7 +39,8 @@ public:
                   std::function<std::wstring(const wchar_t*, const wchar_t*)> translate)
         : plugin(plugin), song(song), tr(std::move(translate)) {
         draft = plugin.LoadSongSectionsForEdit(song.id);
-        const auto follow = tr(L"SectionDefaultMode", L"Follow");
+        original_draft = EncodeLyricSections(draft);
+        const auto follow = tr(L"SectionDefaultMode", L"Follow style");
         display_choices.emplace_back(L"", follow);
         reveal_choices.emplace_back(L"", follow);
         const auto label = [&](const EffectInfo& info) {
@@ -51,6 +53,10 @@ public:
             for (const auto& reveal : pack->reveals)
                 reveal_choices.emplace_back(reveal.info.id, label(reveal.info));
         }
+    }
+
+    ~SectionDialog() {
+        if (heading_font) DeleteObject(heading_font);
     }
 
     static INT_PTR CALLBACK Proc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
@@ -68,19 +74,26 @@ public:
             self->RetryTagSave();
             return TRUE;
         }
-        if (message == WM_NOTIFY) {
+        if (message == WM_TIMER && wp == kPreviewStateTimer) {
+            self->UpdatePreview();
+            return TRUE;
+        }
+        if (message == WM_NOTIFY && !self->refreshing_marks && lp) {
             const auto* notification = reinterpret_cast<const NMHDR*>(lp);
             if (notification->idFrom == Marks && notification->code == LVN_ITEMCHANGED) {
                 const auto& item = *reinterpret_cast<const NMLISTVIEW*>(lp);
                 if ((item.uChanged & LVIF_STATE) &&
                     ((item.uOldState ^ item.uNewState) & LVIS_SELECTED)) {
                     if (item.uNewState & LVIS_SELECTED) self->SelectRow(item.iItem);
-                    else if (ListView_GetSelectedCount(notification->hwndFrom) == 0) self->editing.reset();
+                    else if (ListView_GetSelectedCount(notification->hwndFrom) == 0) {
+                        self->editing.reset();
+                        self->UpdateActions();
+                    }
                 }
             }
         }
         if (message == WM_CLOSE) {
-            EndDialog(window, IDCANCEL);
+            self->Cancel();
             return TRUE;
         }
         return FALSE;
@@ -105,6 +118,12 @@ private:
     EffectChoices display_choices, reveal_choices;
     std::vector<LyricLine> lyric_rows;
     std::optional<int> editing;
+    std::wstring original_draft;
+    HFONT heading_font = nullptr;
+    bool refreshing_marks = false;
+    bool updating_fields = false;
+    bool form_edited = false;
+    std::optional<bool> preview_available;
     int save_retries = 0;
     std::optional<SectionSavePlayback> saved_playback;
 
@@ -124,29 +143,64 @@ private:
             id, x,y,w,15);
     }
 
-    void EffectCombo(const wchar_t* key, const wchar_t* name, int id, int y, const EffectChoices& choices) {
-        Add(L"STATIC", tr(key, name), 0, 0, 8, y + 2, 96, 11);
-        Add(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, id, 110, y, 200, 100);
+    void Heading(const std::wstring& label, int x, int y, int width) {
+        const HWND control = Add(L"STATIC", label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, x, y, width, 12);
+        if (heading_font) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(heading_font), TRUE);
+    }
+
+    void EffectCombo(const wchar_t* key, const wchar_t* name, int id, int x, int width,
+                     const EffectChoices& choices) {
+        Add(L"STATIC", tr(key, name), 0, 0, x, 154, width, 11);
+        Add(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, id, x, 165, width, 100);
         for (const auto& choice : choices)
             SendDlgItemMessageW(dialog, id, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(choice.second.c_str()));
         SendDlgItemMessageW(dialog, id, CB_SETCURSEL, 0, 0);
     }
 
     void ResetLineOptions() {
+        SendDlgItemMessageW(dialog, Mode, CB_SETCURSEL, 0, 0);
         SendDlgItemMessageW(dialog, Reveal, CB_SETCURSEL, 0, 0);
         CheckDlgButton(dialog, ReverseStyle, BST_UNCHECKED);
     }
 
+    void UpdatePreview() {
+        const bool available = editing.has_value() && plugin.IsSongInUse(song.id) && save_retries == 0;
+        if (preview_available == available) return;
+        preview_available = available;
+        EnableWindow(GetDlgItem(dialog, Preview), available);
+        SetDlgItemTextW(dialog, PreviewHint, editing && !available && save_retries == 0
+            ? tr(L"SectionPlayBeforePreview", L"Play this song first.").c_str() : L"");
+    }
+
+    void UpdateActions() {
+        SetDlgItemTextW(dialog, Store, editing
+            ? tr(L"SectionUpdateMark", L"Update section").c_str()
+            : tr(L"SectionAddMark", L"Add to list").c_str());
+        EnableWindow(GetDlgItem(dialog, Remove), editing.has_value());
+        preview_available.reset();
+        UpdatePreview();
+    }
+
+    void Cancel() {
+        if (save_retries > 0) return;
+        if ((form_edited || EncodeLyricSections(draft) != original_draft) &&
+            MessageBoxW(dialog, tr(L"SectionDiscardChanges", L"Discard the unsaved section changes?").c_str(),
+                tr(L"EditSections", L"Sections").c_str(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
+            return;
+        EndDialog(dialog, IDCANCEL);
+    }
+
     void InitMarks() {
         const HWND list = Add(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL |
-            LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, Marks, 8,225,302,61,WS_EX_CLIENTEDGE);
+            LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, Marks, 8,220,302,77,WS_EX_CLIENTEDGE);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_LABELTIP);
         const std::wstring labels[] = {
             tr(L"SectionTime", L"Start"), tr(L"SectionName", L"Section name"),
             tr(L"SectionMode", L"Line transition"), tr(L"SectionReveal", L"Word reveal"),
-            tr(L"SectionReverseColumn", L"Reversed")
+            tr(L"SectionSwapColumn", L"Style swap")
         };
-        constexpr int widths[] = {45, 65, 74, 74, 32};
+        constexpr int widths[] = {45, 66, 67, 67, 43};
         for (int i = 0; i < static_cast<int>(std::size(labels)); ++i) {
             RECT size{0, 0, widths[i], 0};
             MapDialogRect(dialog, &size);
@@ -159,36 +213,49 @@ private:
     }
 
     void Init() {
-        SetWindowTextW(dialog,tr(L"EditSections",L"Sections").c_str());
-        auto heading = song.label.empty() ? song.id : song.label;
-        Add(L"STATIC", heading, SS_PATHELLIPSIS, 0, 8,8,302,11);
-        Add(L"STATIC",tr(L"SectionLyrics",L"Lyrics (select a line to mark it)"),0,0,8,22,222,11);
-        Button(L"SectionOpenLrc",L"Open LRC",OpenLrc,237,19,73);
-        Add(L"LISTBOX",L"",WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-            LyricList,8,37,302,63,WS_EX_CLIENTEDGE);
-        Add(L"STATIC",tr(L"SectionTime",L"Start (mm:ss.mmm)"),0,0,8,105,94,11);
-        Add(L"EDIT",L"",WS_TABSTOP | ES_AUTOHSCROLL,CueTime,8,118,94,15,WS_EX_CLIENTEDGE);
-        SendDlgItemMessageW(dialog,CueTime,EM_SETLIMITTEXT,16,0);
-        Add(L"STATIC",tr(L"SectionName",L"Section name"),0,0,110,105,200,11);
-        Add(L"EDIT",L"",WS_TABSTOP | ES_AUTOHSCROLL,SectionName,110,118,200,15,WS_EX_CLIENTEDGE);
-        SendDlgItemMessageW(dialog,SectionName,EM_SETLIMITTEXT,120,0);
-        EffectCombo(L"SectionMode", L"Line transition", Mode, 136, display_choices);
-        EffectCombo(L"SectionReveal", L"Word reveal", Reveal, 153, reveal_choices);
-        Add(L"BUTTON", tr(L"SectionReverseStyle", L"Reverse lyric style"), WS_TABSTOP | BS_AUTOCHECKBOX,
-            ReverseStyle, 110, 170, 200, 13);
-        Button(L"SectionStore",L"Add / Update",Store,8,190,96);
-        Button(L"DeleteSavedStyle",L"Delete",Remove,111,190,96);
-        Button(L"SectionPreview",L"Preview",Preview,214,190,96);
-        Add(L"STATIC",tr(L"SectionSavedMarks",L"Section markers"),0,0,8,212,302,11);
+        updating_fields = true;
+        SetWindowTextW(dialog, tr(L"EditSections", L"Sections").c_str());
+        LOGFONTW font{};
+        if (GetObjectW(GetStockObject(DEFAULT_GUI_FONT), sizeof(font), &font)) {
+            font.lfWeight = FW_BOLD;
+            heading_font = CreateFontIndirectW(&font);
+        }
+        Heading(song.label.empty() ? song.id : song.label, 8, 7, 302);
+        Heading(tr(L"SectionLyricsHeading", L"Lyrics"), 8, 25, 200);
+        Button(L"SectionBrowseLyrics", L"Open lyrics file...", OpenLrc, 220, 22, 90);
+        Add(L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+            LyricList, 8, 40, 302, 65, WS_EX_CLIENTEDGE);
+        Add(L"STATIC", L"", SS_ETCHEDHORZ, 0, 8, 110, 302, 1);
+
+        Heading(tr(L"SectionEditHeading", L"Edit section"), 8, 114, 302);
+        Add(L"STATIC", tr(L"SectionTime", L"Start"), 0, 0, 8, 127, 75, 10);
+        Add(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, CueTime, 8, 138, 75, 14, WS_EX_CLIENTEDGE);
+        SendDlgItemMessageW(dialog, CueTime, EM_SETLIMITTEXT, 16, 0);
+        Add(L"STATIC", tr(L"SectionName", L"Section name"), 0, 0, 91, 127, 219, 10);
+        Add(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, SectionName, 91, 138, 219, 14, WS_EX_CLIENTEDGE);
+        SendDlgItemMessageW(dialog, SectionName, EM_SETLIMITTEXT, 120, 0);
+        EffectCombo(L"SectionMode", L"Line transition", Mode, 8, 147, display_choices);
+        EffectCombo(L"SectionReveal", L"Word reveal", Reveal, 163, 147, reveal_choices);
+        Add(L"BUTTON", tr(L"SectionSwapStyle", L"Swap sung and unsung styles"), WS_TABSTOP | BS_AUTOCHECKBOX,
+            ReverseStyle, 8, 181, 197, 15);
+        Button(L"SectionAddMark", L"Add to list", Store, 213, 181, 97);
+
+        Add(L"STATIC", L"", SS_ETCHEDHORZ, 0, 8, 200, 302, 1);
+        Heading(tr(L"SectionListHeading", L"Section list"), 8, 205, 74);
+        Add(L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, PreviewHint, 79, 206, 81, 12);
+        Button(L"SectionJumpListen", L"Jump to listen", Preview, 164, 203, 66);
+        Button(L"SectionDeleteMark", L"Delete selected", Remove, 234, 203, 76);
         InitMarks();
-        Button(L"ImportStyle",L"Import",Import,8,295,58);
-        Button(L"ExportStyle",L"Export",Export,70,295,58);
-        Button(L"SectionSave",L"Save",IDOK,190,295,58);
-        Button(L"SectionCancel",L"Cancel",IDCANCEL,252,295,58);
+        Button(L"SectionImportMarks", L"Import sections...", Import, 8, 304, 70);
+        Button(L"SectionExportMarks", L"Export sections...", Export, 82, 304, 70);
+        Button(L"SectionSave", L"Save to song", IDOK, 163, 304, 80);
+        Button(L"SectionCancel", L"Cancel", IDCANCEL, 249, 304, 61);
         Refresh();
-        SetDlgItemTextW(dialog,CueTime,L"00:00.000");
-        SendDlgItemMessageW(dialog,Mode,CB_SETCURSEL,0,0);
+        SetDlgItemTextW(dialog, CueTime, L"00:00.000");
+        ResetLineOptions();
+        updating_fields = false;
         PopulateLyrics(plugin.LoadSectionLyrics(song.id));
+        SetTimer(dialog, kPreviewStateTimer, 500, nullptr);
     }
 
     void PopulateLyrics(LyricData data) {
@@ -218,15 +285,15 @@ private:
     }
 
     void FillCue(int time, const std::wstring& lyric) {
-        if (draft.count(time)) {
-            Refresh(time);
-            return;
-        }
         editing.reset();
+        updating_fields = true;
         ResetLineOptions();
         ListView_SetItemState(GetDlgItem(dialog, Marks), -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
-        SetDlgItemTextW(dialog,CueTime,TimeText(time).c_str());
-        SetDlgItemTextW(dialog,SectionName,lyric.substr(0,120).c_str());
+        SetDlgItemTextW(dialog, CueTime, TimeText(time).c_str());
+        SetDlgItemTextW(dialog, SectionName, lyric.substr(0,120).c_str());
+        updating_fields = false;
+        form_edited = false;
+        UpdateActions();
     }
 
     void ChooseLrc() {
@@ -257,6 +324,8 @@ private:
             KillTimer(dialog, kRetryTagSaveTimer);
             save_retries = 0;
             EnableWindow(GetDlgItem(dialog, IDOK), TRUE);
+            EnableWindow(GetDlgItem(dialog, IDCANCEL), TRUE);
+            UpdateActions();
         }
         RestorePlayback(result == SongSectionWriteResult::Saved);
         switch (result) {
@@ -291,6 +360,8 @@ private:
         }
         save_retries = 10;
         EnableWindow(GetDlgItem(dialog, IDOK), FALSE);
+        EnableWindow(GetDlgItem(dialog, IDCANCEL), FALSE);
+        UpdateActions();
     }
 
     void RetryTagSave() {
@@ -313,6 +384,8 @@ private:
 
     void Refresh(std::optional<int> pick = {}) {
         const HWND list = GetDlgItem(dialog, Marks);
+        refreshing_marks = true;
+        SendMessageW(list, WM_SETREDRAW, FALSE, 0);
         ListView_DeleteAllItems(list);
         int selected = -1;
         for (const auto& [time, mark] : draft) {
@@ -342,6 +415,11 @@ private:
             ListView_SetItemState(list, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             ListView_EnsureVisible(list, selected, FALSE);
         }
+        SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(list, nullptr, TRUE);
+        refreshing_marks = false;
+        if (selected >= 0) SelectRow(selected);
+        else UpdateActions();
     }
 
     void SelectRow(int row) {
@@ -354,12 +432,16 @@ private:
         const auto found = draft.find(time);
         if (found == draft.end()) return;
         editing = time;
+        updating_fields = true;
         const auto& mark = found->second;
         SetDlgItemTextW(dialog,CueTime,TimeText(*editing).c_str());
         SetDlgItemTextW(dialog,SectionName,mark.label.c_str());
         SendDlgItemMessageW(dialog,Mode,CB_SETCURSEL,ChoiceIndex(display_choices, mark.display_effect),0);
         SendDlgItemMessageW(dialog,Reveal,CB_SETCURSEL,ChoiceIndex(reveal_choices, mark.reveal_effect),0);
         CheckDlgButton(dialog, ReverseStyle, mark.reverse_style ? BST_CHECKED : BST_UNCHECKED);
+        updating_fields = false;
+        form_edited = false;
+        UpdateActions();
     }
 
     bool StoreMark() {
@@ -422,13 +504,29 @@ private:
         }
         if (!draft.empty() && MessageBoxW(dialog,tr(L"SectionReplace",L"Replace this song's section markers?").c_str(),
                 tr(L"EditSections",L"Sections").c_str(),MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION)!=IDYES) return;
-        draft=std::move(incoming);
-        editing.reset();
+        draft = std::move(incoming);
+        ClearEditor();
         Refresh();
     }
 
+    void ClearEditor() {
+        editing.reset();
+        updating_fields = true;
+        SetDlgItemTextW(dialog, CueTime, L"00:00.000");
+        SetDlgItemTextW(dialog, SectionName, L"");
+        ResetLineOptions();
+        updating_fields = false;
+        form_edited = false;
+    }
+
     INT_PTR Command(int id,int event) {
-        if (save_retries > 0 && id != IDCANCEL) return TRUE;
+        if (save_retries > 0) return TRUE;
+        if (!updating_fields && (((id == CueTime || id == SectionName) && event == EN_CHANGE) ||
+            ((id == Mode || id == Reveal) && event == CBN_SELCHANGE) ||
+            (id == ReverseStyle && event == BN_CLICKED))) {
+            form_edited = true;
+            return TRUE;
+        }
         if (id==LyricList && event==LBN_SELCHANGE) {
             const auto index=SendDlgItemMessageW(dialog,LyricList,LB_GETCURSEL,0,0);
             if (index>=0 && static_cast<size_t>(index)<lyric_rows.size()) {
@@ -438,15 +536,21 @@ private:
             return TRUE;
         }
         if (id==OpenLrc) { ChooseLrc(); return TRUE; }
-        if (id==IDCANCEL) { EndDialog(dialog,IDCANCEL); return TRUE; }
-        if (id==IDOK) {
+        if (id == IDCANCEL) { Cancel(); return TRUE; }
+        if (id == IDOK) {
+            if (form_edited) {
+                const int choice = MessageBoxW(dialog,
+                    tr(L"SectionSavePending", L"Add the current edit to the list before saving to the song?").c_str(),
+                    tr(L"EditSections", L"Sections").c_str(), MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONQUESTION);
+                if (choice == IDCANCEL || (choice == IDYES && !StoreMark())) return TRUE;
+            }
             SaveTag();
             return TRUE;
         }
         if (id==Store) { StoreMark(); return TRUE; }
         if (id==Remove) {
             if (editing) draft.erase(*editing);
-            editing.reset();
+            ClearEditor();
             Refresh();
             return TRUE;
         }
@@ -477,7 +581,7 @@ void EditLyricSections(HWND owner, AimpLyricPlugin& plugin, const LyricsWindow& 
     } layout{};
     layout.dialog.style=WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
     layout.dialog.cx=318;
-    layout.dialog.cy=317;
+    layout.dialog.cy=327;
     SectionDialog editor(plugin,lyrics,song,translate);
     const auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&layout.dialog,owner,
                                               SectionDialog::Proc,reinterpret_cast<LPARAM>(&editor));

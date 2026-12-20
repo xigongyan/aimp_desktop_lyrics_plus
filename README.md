@@ -30,9 +30,9 @@ Synchronized desktop lyrics for AIMP on Windows.
 
 ## Lyric bundles
 
-- Check local bundles for missing fonts and effects, with missing items shown first. Preview the look and animations using sample lyrics.
+- Select or drop local files to check fonts and effects before importing them as a batch. Results show missing items first. A fixed-size canvas previews the bundle using sample lyrics.
 - Browse online bundles five per page, select a bundle to preview it, and install it from the same page. Online previews and installs verify the downloaded file's size and SHA-256.
-- Use the project's GitHub Pages catalog or save and switch between custom HTTPS mirrors.
+- Use the project's GitHub Pages catalog or add a named HTTP, HTTPS, or HTTPS WebDAV mirror. Test the connection before saving new addresses or changed credentials. Switch, edit, or delete individual mirrors. Restoring the official mirror requires confirmation.
 - Import local style and effect files in batches, and export a saved style with its effect dependencies as an `.aimplbundle` file.
 
 [Self-hosted bundle mirrors](docs/mirror-hosting.en.md) · [Cross-platform rendering specification](docs/subtitle-rendering-spec.en.md)

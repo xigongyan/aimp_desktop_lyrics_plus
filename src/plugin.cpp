@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <climits>
+#include <sstream>
 #include <cmath>
 #include <wrl/client.h>
 #include "apiMusicLibrary.h"
@@ -59,7 +60,7 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v2.1.1] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.1.2] Desktop lyrics overlay.";
     default:
         return nullptr;
     }
@@ -529,6 +530,84 @@ bool AimpLyricPlugin::SetBundleCatalogUrl(std::wstring url) {
     return true;
 }
 
+bool AimpLyricPlugin::SaveBundleCatalogMirror(const std::wstring& previous_url, const std::wstring& url,
+                                                const bundle_online::MirrorProfile& profile,
+                                                const bundle_online::Credentials& credentials) {
+    using namespace bundle_online;
+    if (!IsCatalogUrl(url) || url == DefaultCatalogUrl() || previous_url == DefaultCatalogUrl() ||
+        (profile.webdav && !IsHttpsCatalogUrl(url))) return false;
+
+    std::wistringstream in(m_bundle_catalog_mirrors);
+    std::vector<std::wstring> mirrors;
+    bool replaced = false;
+    for (std::wstring address; in >> address;) {
+        if (address == previous_url) {
+            mirrors.push_back(url);
+            replaced = true;
+        } else if (address == url) {
+            if (!previous_url.empty()) return false;
+            replaced = true;
+            mirrors.push_back(url);
+        } else {
+            mirrors.push_back(std::move(address));
+        }
+    }
+    if (!replaced) mirrors.push_back(url);
+    std::wostringstream addresses;
+    for (size_t i = 0; i < mirrors.size(); ++i) {
+        if (i) addresses << L' ';
+        addresses << mirrors[i];
+    }
+
+    auto profiles = DecodeMirrorProfiles(m_bundle_catalog_profiles);
+    if (!previous_url.empty() && previous_url != url) profiles.erase(previous_url);
+    profiles[url] = profile;
+    const auto encoded = EncodeMirrorProfiles(profiles);
+    const auto old_credentials = ReadCredentials(url);
+    const bool changed_credentials = old_credentials.username != credentials.username ||
+                                     old_credentials.password != credentials.password;
+    if (changed_credentials && !SaveCredentials(url, credentials)) return false;
+    if (!SaveProfileValues({{L"Bundles\\CatalogUrl", url}, {L"Bundles\\CatalogMirrors", addresses.str()},
+                            {L"Bundles\\CatalogProfiles", encoded}})) {
+        if (changed_credentials) SaveCredentials(url, old_credentials);
+        return false;
+    }
+    if (!previous_url.empty() && previous_url != url) RemoveCredentials(previous_url);
+    const bool source_changed = m_bundle_catalog_url != url || changed_credentials;
+    m_bundle_catalog_url = url;
+    m_bundle_catalog_mirrors = addresses.str();
+    m_bundle_catalog_profiles = encoded;
+    if (m_song_bundles && source_changed) m_song_bundles->SourceChanged();
+    return true;
+}
+
+bool AimpLyricPlugin::RemoveBundleCatalogMirror(const std::wstring& url) {
+    if (url.empty() || url == bundle_online::DefaultCatalogUrl()) return false;
+    std::wistringstream in(m_bundle_catalog_mirrors);
+    std::wstring mirrors;
+    for (std::wstring address; in >> address;) {
+        if (address == url) continue;
+        if (!mirrors.empty()) mirrors += L' ';
+        mirrors += address;
+    }
+    const auto active = url == m_bundle_catalog_url ? std::wstring{} : m_bundle_catalog_url;
+    const auto previous = bundle_online::ReadCredentials(url);
+    if (!bundle_online::RemoveCredentials(url)) return false;
+    auto profiles = bundle_online::DecodeMirrorProfiles(m_bundle_catalog_profiles);
+    profiles.erase(url);
+    const auto encoded = bundle_online::EncodeMirrorProfiles(profiles);
+    if (!SaveProfileValues({{L"Bundles\\CatalogUrl", active}, {L"Bundles\\CatalogMirrors", mirrors},
+                            {L"Bundles\\CatalogProfiles", encoded}})) {
+        bundle_online::SaveCredentials(url, previous);
+        return false;
+    }
+    m_bundle_catalog_url = active;
+    m_bundle_catalog_mirrors = std::move(mirrors);
+    m_bundle_catalog_profiles = encoded;
+    if (m_song_bundles && active.empty()) m_song_bundles->SourceChanged();
+    return true;
+}
+
 void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     if (!m_config || !m_window) return;
     auto rd_str = [&](const wchar_t* key, const wchar_t* def) {
@@ -540,6 +619,7 @@ void AimpLyricPlugin::LoadAimpConfig(bool restore_position) {
     };
     m_bundle_catalog_url = rd_str(L"Bundles\\CatalogUrl", L"");
     m_bundle_catalog_mirrors = rd_str(L"Bundles\\CatalogMirrors", L"");
+    m_bundle_catalog_profiles = rd_str(L"Bundles\\CatalogProfiles", L"");
     m_auto_song_bundles = rd_str(L"Bundles\\AutoSongBundles", L"1") != L"0";
     m_song_bundle_bindings = rd_str(L"Bundles\\SongBindings", L"");
     auto rd_flt = [&](const wchar_t* key, float def) {

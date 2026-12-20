@@ -1,6 +1,6 @@
 # Self-hosting a lyric bundle mirror
 
-AIMP Desktop Lyrics Plus v2.1.1 can use any HTTPS static file host that serves a `manifest.json` catalog and its referenced `.aimplbundle` files.
+AIMP Desktop Lyrics Plus v2.1.2 can use any HTTP or HTTPS static file host that serves a `manifest.json` catalog and its referenced `.aimplbundle` files.
 
 [简体中文](mirror-hosting.zh-CN.md) · [Русский](mirror-hosting.ru-RU.md)
 
@@ -8,13 +8,13 @@ AIMP Desktop Lyrics Plus v2.1.1 can use any HTTPS static file host that serves a
 
 | Item | Requirement |
 | --- | --- |
-| Network | Use HTTPS with a certificate trusted by Windows on the client. |
+| Network | Anonymous mirrors support HTTP and HTTPS. For HTTPS, use a certificate trusted by Windows on the client. |
 | Response | The final GET URL must return HTTP 200 and the original file bytes. Redirects are disabled. |
-| Access | The URLs must work without sign-in, cookies, or custom authorization headers. Do not put credentials or fragments in URLs. |
+| Access | Public mirrors require no sign-in. Plugin builds with WebDAV support accept Basic or Digest authentication over HTTPS. Keep credentials and fragments out of URLs. |
 | Catalog | UTF-8 JSON. Set `schemaVersion` to `1`. Maximum 512 KiB and 512 entries in `styles`. |
 | Bundle | Use the `.aimplbundle` extension. The file must be between 1 byte and 256 KiB. Its exact length and SHA-256 must match the catalog. |
 
-Use the same HTTPS hostname and port for the catalog and its self-hosted packages. URLs may be relative to the catalog, root-relative, or absolute and same-origin. The plugin also accepts the project's official GitHub Raw bundle URLs pinned to a 40-character lowercase commit SHA under `Styles/`. Prefer relative URLs for a portable mirror. Use ASCII path segments or percent-encode names in URLs.
+Use the same scheme, hostname, and port for the catalog and its self-hosted packages. URLs may be relative to the catalog, root-relative, or absolute and same-origin. The plugin also accepts the project's official GitHub Raw bundle URLs pinned to a 40-character lowercase commit SHA under `Styles/`. Prefer relative URLs for a portable mirror. Use ASCII path segments or percent-encode names in URLs.
 
 You can copy the [official catalog](manifest.json) unchanged to mirror the catalog alone. With its original package URLs, clients still fetch the files from GitHub Raw. For a complete mirror, host the packages yourself and update their `download.url` fields.
 
@@ -51,7 +51,7 @@ For example, publish `https://mirror.example.com/lyrics/manifest.json` and `http
 | Field | Rule |
 | --- | --- |
 | `file` | Client-side filename ending in `.aimplbundle`, without directories and at most 120 UTF-16 code units. It may differ from the name in the URL. |
-| `url` | Final HTTPS download location, expressed in one of the supported URL forms above. |
+| `url` | Final HTTP or HTTPS download location, expressed in one of the supported URL forms above. |
 | `sizeBytes` | Exact number of bytes in the published bundle, represented as a JSON integer. |
 | `sha256` | The SHA-256 digest of those same bytes, represented as 64 lowercase hexadecimal characters. |
 
@@ -62,7 +62,7 @@ Upload updated packages before replacing the catalog. With a CDN, a new asset fi
 ## Checking the mirror in the plugin
 
 1. Confirm the public catalog and package URLs return HTTP 200 directly. Check the downloaded package bytes against the catalog.
-2. In **Bundles → Online Library**, enter the catalog URL and click **Apply**. Select a bundle to preview it, then click **Install** to check the import.
+2. In **Bundles → Online Library → Add Address**, select **HTTP / HTTPS** or **WebDAV**, enter the catalog or directory URL, and supply credentials if needed. Run **Test Connection** before saving. Then select a bundle to verify preview and installation. Credentials are saved in Windows Credential Manager.
 3. To test song-tag installation, use an AIMP profile without the package and enable automatic downloads. Play a song tagged with a matching `id`. After installation the song's style field should display the resolved style.
 
 | Issue | What to check |
