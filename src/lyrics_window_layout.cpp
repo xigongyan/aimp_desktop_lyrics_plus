@@ -7,6 +7,40 @@
 using lyrics_render::LinePlacement;
 using lyrics_render::LyricFrameLayout;
 using lyrics_render::MeasureTextWidth;
+using lyrics_render::SplitPlacement;
+
+namespace {
+
+float IntervalProgress(float elapsed, int start, int end) {
+    return std::clamp((elapsed - start) / (end - start), 0.0f, 1.0f);
+}
+
+LinePlacement SplitOutgoing(const DisplayEffect& mode, float elapsed, float dpi) {
+    const auto& split = *mode.split;
+    const float fade = IntervalProgress(elapsed, split.fade_start_ms, split.fade_end_ms);
+    LinePlacement outgoing{1.0f - fade * fade};
+    outgoing.emit_embers = mode.embers.has_value() || !mode.draw_script.empty();
+    if (elapsed > split.split_ms && elapsed < split.fade_end_ms) {
+        const float separate = IntervalProgress(elapsed, split.split_ms, split.separate_ms);
+        const float fly = IntervalProgress(elapsed, split.separate_ms, split.fade_end_ms);
+        float travel = 0.15f * separate + 0.85f * fly * fly;
+        float drop = 0.0f;
+        if (split.impact_motion) {
+            const float airborne = IntervalProgress(elapsed, split.split_ms, split.fade_end_ms);
+            const float impulse = 1.0f - separate;
+            travel = 0.38f * (1.0f - impulse * impulse * impulse) + 0.62f * airborne;
+            drop = 18.0f * airborne * airborne * dpi;
+        }
+        const float distance = travel * dpi;
+        outgoing.split = SplitPlacement{split.cut, split.angle, split.fit_angle, {{
+            {split.upper_x * distance, split.upper_y * distance + drop, split.upper_rotation * travel},
+            {split.lower_x * distance, split.lower_y * distance + drop, split.lower_rotation * travel}
+        }}};
+    }
+    return outgoing;
+}
+
+} // namespace
 
 LyricFrameLayout LyricsWindow::BuildFrameLayout(int w, int h) const {
     LyricFrameLayout frame;
@@ -136,6 +170,19 @@ LyricFrameLayout LyricsWindow::BuildFrameLayout(int w, int h) const {
                 main_y + slot * (1.0f + remaining), scale * preview_scale, 0.0f, true});
         } else if (!transitioning) {
             add_block(m_current_line, {});
+        } else if (mode.split) {
+            add_block(m_line_fade_from, SplitOutgoing(mode, frame.fade_elapsed_ms, m_dpi_scale));
+            const int incoming_ms = mode.split->incoming_ms >= 0 ? mode.split->incoming_ms : mode.split->fade_end_ms;
+            const float u = IntervalProgress(frame.fade_elapsed_ms, incoming_ms, mode.duration_ms);
+            const float p = mode.smooth ? u * u * (3.0f - 2.0f * u) : u;
+            const float r = 1.0f - p;
+            LinePlacement incoming{p};
+            incoming.preview = p < 1.0f;
+            incoming.x = mode.in_x * m_dpi_scale * r;
+            incoming.y = mode.in_y * m_dpi_scale * r;
+            incoming.scale = 1.0f + (mode.in_scale - 1.0f) * r;
+            incoming.bloom = mode.in_bloom * m_dpi_scale * 4.0f * p * r;
+            add_block(m_current_line, incoming);
         } else {
             LinePlacement outgoing{remaining};
             LinePlacement incoming{progress};

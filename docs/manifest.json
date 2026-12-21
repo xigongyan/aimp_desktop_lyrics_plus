@@ -184,6 +184,22 @@
       "version": "1.530",
       "availableWeight": 500,
       "availableStyle": "normal"
+    },
+    "得意黑": {
+      "installMode": "automatic",
+      "download": {
+        "url": "fonts/smiley-sans/v2.0.1/SmileySans-Oblique.ttf",
+        "file": "SmileySans-Oblique.ttf",
+        "sizeBytes": 2629764,
+        "sha256": "b447d7e781f08bc95c4c9f23ba71ed2b8ebb639aa7184485c71c4ca5afcd25c4"
+      },
+      "license": "OFL-1.1",
+      "licenseUrl": "fonts/smiley-sans/v2.0.1/OFL.txt",
+      "sourceUrl": "https://github.com/atelier-anchor/smiley-sans/releases/tag/v2.0.1",
+      "note": "得意黑官方原版 TTF，保留原生倾斜字形。",
+      "version": "2.0.1",
+      "availableWeight": 400,
+      "availableStyle": "oblique"
     }
   },
   "styles": [
@@ -820,6 +836,35 @@
           },
           "wordReveal": {
             "id": "yanyinguixin.reveal.lamplight.v12",
+            "included": true
+          }
+        }
+      }
+    },
+    {
+      "id": "shinjuku-showdown",
+      "name": "新宿决战",
+      "description": "雨夜中苍蓝与绯红交锋，短促电光逐字掠过。一道白芯赤边的斩光切开旧句，碎光与细雨随断片飞离。",
+      "minimumPluginVersion": "2.1.3",
+      "download": {
+        "url": "bundles/3329be92ccaa/%E6%96%B0%E5%AE%BF%E5%86%B3%E6%88%98.aimplbundle",
+        "file": "新宿决战.aimplbundle",
+        "sizeBytes": 14327,
+        "sha256": "3329be92ccaa53c87134c5b42ae1b1887c0f7a5f459e1458fc285bdbdf97dcca"
+      },
+      "requirements": {
+        "font": {
+          "family": "得意黑",
+          "weight": 400,
+          "style": 0
+        },
+        "effects": {
+          "lineTransition": {
+            "id": "shinjuku.spatial-sever.swift.v29",
+            "included": true
+          },
+          "wordReveal": {
+            "id": "canghe.triple-technique.v23",
             "included": true
           }
         }

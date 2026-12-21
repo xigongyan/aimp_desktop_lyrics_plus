@@ -6,6 +6,17 @@
 
 namespace lyrics_render {
 
+struct SplitFragment {
+    float x, y, rotation;
+};
+
+struct SplitPlacement {
+    float cut;
+    float angle;
+    bool fit_angle;
+    std::array<SplitFragment, 2> fragments;
+};
+
 struct LinePlacement {
     float opacity = 1.0f;
     float y = 0.0f;
@@ -14,6 +25,7 @@ struct LinePlacement {
     bool preview = false;
     float x = 0.0f;
     bool emit_embers = false;
+    std::optional<SplitPlacement> split;
 };
 
 struct LyricBlockLayout {

@@ -3,7 +3,7 @@
 
 #include <iostream>
 
-int main() {
+int wmain(int argc, wchar_t** argv) {
     EffectRegistry registry;
     if (registry.Builtin().displays.size() != 6 || registry.Builtin().reveals.size() != 7) return 1;
     if (registry.Display(LegacyDisplayEffectId(4)).duration_ms != 280 ||
@@ -118,5 +118,38 @@ int main() {
         EffectPack::Parse(preview_header + L"radial" + preview_parameters +
                           L"script1 \"t\" ahead1 9 script1 \"t\"\n", decoded))
         return 26;
-    std::cout << "Built-in effects, legacy IDs, plugin round trip and validation passed.\n";
+    const std::wstring split_header = L"AIMP-LYRIC-EFFECTS-1\n"
+        L"display split.demo \"Split\" - 330 single smooth 0 0 1 0 0 1 0 0 0.46 0.86 0.65 ";
+    const std::wstring split_record = L"split1 0.5 35 75 200 280 64 -18 -5 -64 18 5";
+    const std::wstring slash = L"line(0xFFFFFF,t,ink_left,cut_y,ink_right,cut_y,1)";
+    if (!EffectPack::Parse(split_header + split_record + L" draw1 \"" + slash + L"\"\n", particles) ||
+        !EffectPack::Parse(particles.Encode(), decoded) || decoded.displays.size() != 1 ||
+        !decoded.displays.front().split || decoded.displays.front().split->fade_end_ms != 280 ||
+        decoded.displays.front().split->upper_rotation != -5 ||
+        decoded.displays.front().draw_script != slash) return 27;
+    const auto fails = [&](const std::wstring& effect) { return !EffectPack::Parse(effect, decoded); };
+    if (!fails(split_header + L"split1 0.5 75 35 200 280 64 -18 -5 -64 18 5\n") ||
+        !fails(split_header + L"split1 0.5 35 75 200 330 64 -18 -5 -64 18 5\n") ||
+        !fails(split_header + split_record + L" script1 \"t\"\n")) return 28;
+    const std::wstring angled_record = L"split3 0.5 35 75 200 280 24 -56 4 -24 56 -4 -8 1 200 1\n";
+    if (!EffectPack::Parse(split_header + angled_record, particles) ||
+        !EffectPack::Parse(particles.Encode(), decoded) ||
+        !decoded.displays.front().split || decoded.displays.front().split->angle != -8 ||
+        !decoded.displays.front().split->fit_angle || !decoded.displays.front().split->full_opacity ||
+        decoded.displays.front().split->incoming_ms != 200) return 32;
+    auto relay_split = split_header + split_record + L"\n";
+    relay_split.replace(relay_split.find(L"single"), 6, L"relay");
+    if (!fails(relay_split)) return 29;
+    if (!RunEffectDrawScript(slash, {0.5f, 128, 48, 1, false, true, -4, -65, 63}, commands) ||
+        commands.size() != 1 || commands.front().coordinates[0] != -65 ||
+        commands.front().coordinates[1] != -4 || commands.front().coordinates[2] != 63)
+        return 30;
+    if (argc > 1) {
+        std::wstring error;
+        EffectPack example;
+        if (!ReadEffectPackFile(argv[1], example, error) || example.displays.size() != 1 ||
+            !example.displays.front().split || example.reveals.size() != 1 ||
+            example.reveals.front().draw_script.empty()) return 31;
+    }
+    std::cout << "Built-in effects, legacy IDs, horizontal split, plugin round trip and validation passed.\n";
 }

@@ -27,14 +27,14 @@ public:
                           ID2D1LinearGradientBrush* highlight_gradient,
                           const GlyphGlow& base_glow, const GlyphGlow& played_glow,
                           D2D1_COLOR_F played_outline, const RevealEffect& reveal_style, float glyph_duration,
-                          unsigned& draw_script_budget, bool reverse_style)
+                          unsigned& draw_script_budget, bool reverse_style, bool emit_glyph_effects)
         : m_outlines(outlines), m_factory(factory), m_target(target), m_outline(outline),
           m_fill(fill), m_stroke_width(stroke_width), m_stroke_style(stroke_style),
           m_highlight(highlight), m_played(played), m_fill_gradient(fill_gradient),
           m_highlight_gradient(highlight_gradient), m_base_glow(base_glow), m_played_glow(played_glow),
           m_played_outline(played_outline), m_reveal_style(reveal_style), m_glyph_duration(glyph_duration),
           m_draw_script_budget(draw_script_budget),
-          m_style_reversed(reverse_style && highlight),
+          m_style_reversed(reverse_style && highlight), m_emit_glyph_effects(emit_glyph_effects),
           m_unplayed_outline(outline->GetColor()) {}
 
     HRESULT WINAPI QueryInterface(REFIID riid, void** object) override {
@@ -275,11 +275,13 @@ private:
     void DrawColoredGlyphs(ID2D1Geometry* geometry, const HighlightSpan* cell) {
         const auto glyph = m_glyph_ordinal++;
         const auto emit = [&](float fraction, const D2D1_RECT_F& bounds) {
-            if (fraction <= 0.0f || fraction >= 1.0f) return;
+            if (!m_emit_glyph_effects || fraction <= 0.0f || fraction >= 1.0f) return;
             const float scale = m_stroke_width * 0.5f;
+            EffectDrawFrame frame{fraction, (bounds.right - bounds.left) / scale,
+                (bounds.bottom - bounds.top) / scale, glyph, m_style_reversed};
+            frame.glyph_ms = m_glyph_duration;
             DrawEffectScript(m_factory, m_target, m_outline, m_reveal_style.draw_script,
-                bounds, {fraction, (bounds.right - bounds.left) / scale,
-                         (bounds.bottom - bounds.top) / scale, glyph, m_style_reversed}, scale, m_draw_script_budget);
+                             bounds, frame, scale, m_draw_script_budget);
             if (!m_reveal_style.embers) return;
             const auto& effect = *m_reveal_style.embers;
             const float duration = std::min(m_glyph_duration, effect.lifetime_ms * 1.24f);
@@ -410,6 +412,7 @@ private:
     float m_glyph_duration;
     unsigned& m_draw_script_budget;
     bool m_style_reversed;
+    bool m_emit_glyph_effects;
     uint32_t m_glyph_ordinal = 0;
     D2D1_COLOR_F m_unplayed_outline;
     Microsoft::WRL::ComPtr<ID2D1Layer> m_reveal_layer;
@@ -519,6 +522,19 @@ float MeasureTextWidth(IDWriteFactory* dw, IDWriteTextFormat* fmt,
 }
 
 
+D2D1_RECT_F MeasureTextInk(TextLayoutCache& layouts, IDWriteFactory* factory, IDWriteTextFormat* format,
+                          const std::wstring& text, const D2D1_RECT_F& rect) {
+    if (!factory || !format || text.empty()) return rect;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(layouts.Get(factory, format, text, rect.right - rect.left, rect.bottom - rect.top,
+                           layout.GetAddressOf()))) return rect;
+    DWRITE_OVERHANG_METRICS overhang{};
+    if (FAILED(layout->GetOverhangMetrics(&overhang))) return rect;
+    const auto ink = D2D1::RectF(rect.left - overhang.left, rect.top - overhang.top,
+                                rect.right + overhang.right, rect.bottom + overhang.bottom);
+    return ink.left < ink.right && ink.top < ink.bottom ? ink : rect;
+}
+
 HRESULT DrawTextAsGeometry(TextLayoutCache& layouts, GlyphOutlineCache& outlines,
                            IDWriteFactory* dwrite, ID2D1Factory* d2d,
                            ID2D1RenderTarget* target,
@@ -530,7 +546,8 @@ HRESULT DrawTextAsGeometry(TextLayoutCache& layouts, GlyphOutlineCache& outlines
                            const std::vector<LyricWord>* words, int64_t elapsed_ms,
                            float line_duration, D2D1_COLOR_F played_outline,
                            const GlyphGlow& base_glow, const GlyphGlow& played_glow,
-                           const RevealEffect& reveal_style, unsigned& draw_script_budget, bool reverse_style) {
+                           const RevealEffect& reveal_style, unsigned& draw_script_budget, bool reverse_style,
+                           bool emit_glyph_effects) {
     if (!dwrite || !d2d || !target || !format || text.empty()) return S_OK;
     const FLOAT width = (std::max)(0.0f, rect.right - rect.left);
     const FLOAT height = (std::max)(0.0f, rect.bottom - rect.top);
@@ -545,7 +562,7 @@ HRESULT DrawTextAsGeometry(TextLayoutCache& layouts, GlyphOutlineCache& outlines
                                        highlight, spans, fill_gradient, highlight_gradient,
                                        base_glow, played_glow, played_outline, reveal_style,
                                        std::max(1.0f, line_duration / static_cast<float>(text.size())),
-                                       draw_script_budget, reverse_style);
+                                       draw_script_budget, reverse_style, emit_glyph_effects);
         hr = layout->Draw(nullptr, &renderer, rect.left, rect.top);
         layout->Release();
     }

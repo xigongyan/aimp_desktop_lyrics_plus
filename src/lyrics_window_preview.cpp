@@ -28,8 +28,15 @@ void LyricsWindow::UpdatePreviewFit() {
     const float glow = m_theme.glow_enabled ? static_cast<float>(
         (std::max)(m_theme.base_glow.radius, m_theme.played_glow.radius)) : 0.0f;
     const float padding = (8.0f + glow + (std::max)(mode.out_bloom, mode.in_bloom)) * m_dpi_scale;
-    const float x = (std::max)(std::abs(mode.out_x), std::abs(mode.in_x)) * m_dpi_scale;
-    const float y = (std::max)(std::abs(mode.out_y), std::abs(mode.in_y)) * m_dpi_scale;
+    float x = (std::max)(std::abs(mode.out_x), std::abs(mode.in_x));
+    float y = (std::max)(std::abs(mode.out_y), std::abs(mode.in_y));
+    if (mode.split) {
+        const auto& split = *mode.split;
+        x = std::max({x, std::abs(split.upper_x), std::abs(split.lower_x)});
+        y = std::max({y, std::abs(split.upper_y), std::abs(split.lower_y)});
+    }
+    x *= m_dpi_scale;
+    y *= m_dpi_scale;
     const float required_width = width * scale + 2.0f * (padding + x);
     const float required_height = row * scale * (mode.relay ? 2.0f : 1.0f) + 2.0f * (padding + y);
     m_preview_fit_scale = std::min({1.0f, viewport.right / (std::max)(1.0f, required_width),

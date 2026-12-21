@@ -38,6 +38,12 @@ constexpr Field display_fields[] = {
     {"out_bloom", Type::Number}, {"in_bloom", Type::Number}, {"slot", Type::Number},
     {"preview_scale", Type::Number}, {"preview_opacity", Type::Number}
 };
+constexpr Field split_fields[] = {
+    {"cut", Type::Number}, {"split_ms", Type::Integer}, {"separate_ms", Type::Integer},
+    {"fade_start_ms", Type::Integer}, {"fade_end_ms", Type::Integer},
+    {"upper_x", Type::Number}, {"upper_y", Type::Number}, {"upper_rotation", Type::Number},
+    {"lower_x", Type::Number}, {"lower_y", Type::Number}, {"lower_rotation", Type::Number}
+};
 constexpr Field reveal_fields[] = {
     {"mask", Type::Token}, {"dx", Type::Number}, {"dy", Type::Number}, {"feather", Type::Number},
     {"accent", Type::Number}, {"radius", Type::Number}, {"solid", Type::Number}
@@ -189,7 +195,17 @@ Json ReadEffects(const std::wstring& effects) {
         while (line >> marker) {
             if (marker == L"script1") effect["progress_script"] = ReadValue(line, Type::String);
             else if (marker == L"draw1") effect["lua_draw"] = ReadValue(line, Type::String);
-            else if (marker == L"ahead1") {
+            else if (marker == L"split1" || marker == L"split2" || marker == L"split3" || marker == L"split4") {
+                Require(kind == L"display");
+                ReadFields(line, effect["split"], split_fields);
+                if (marker != L"split1") effect["split"]["angle"] = ReadValue(line, Type::Number);
+                if (marker == L"split4") effect["split"]["impact_motion"] = true;
+                if (marker == L"split3" || marker == L"split4") {
+                    effect["split"]["fit_angle"] = ReadValue(line, Type::Boolean);
+                    effect["split"]["incoming_ms"] = ReadValue(line, Type::Integer);
+                    effect["split"]["full_opacity"] = ReadValue(line, Type::Boolean);
+                }
+            } else if (marker == L"ahead1") {
                 effect["preview"]["distance"] = ReadValue(line, Type::Number);
                 Require((line >> marker) && marker == L"script1");
                 effect["preview"]["script"] = ReadValue(line, Type::String);
@@ -229,6 +245,21 @@ std::wstring WriteEffects(const Json& effects) {
             out << L"script1 ";
             WriteValue(out, value, Type::String);
         };
+        if (effect.contains("split")) {
+            Require(kind == "display");
+            const auto& split = effect.at("split");
+            const bool angled = split.contains("angle");
+            const bool impact = split.value("impact_motion", false);
+            const bool extended = impact || split.contains("fit_angle") || split.contains("incoming_ms") || split.contains("full_opacity");
+            out << (impact ? L"split4 " : extended ? L"split3 " : angled ? L"split2 " : L"split1 ");
+            WriteFields(out, split, split_fields);
+            if (extended || angled) WriteValue(out, split.value("angle", 0.0), Type::Number);
+            if (extended) {
+                WriteValue(out, split.value("fit_angle", false), Type::Boolean);
+                WriteValue(out, split.value("incoming_ms", -1), Type::Integer);
+                WriteValue(out, split.value("full_opacity", false), Type::Boolean);
+            }
+        }
         if (effect.contains("progress_script")) script(effect.at("progress_script"));
         if (effect.contains("preview")) {
             const auto& preview = effect.at("preview");

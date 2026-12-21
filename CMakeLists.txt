@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(aimp_desktop_lyrics_plus VERSION 2.1.2 LANGUAGES C CXX)
+project(aimp_desktop_lyrics_plus VERSION 2.1.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

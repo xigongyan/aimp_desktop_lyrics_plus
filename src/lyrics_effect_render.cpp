@@ -3,9 +3,23 @@
 #include "lyrics_window_layout.h"
 
 #include <algorithm>
+#include <cmath>
 #include <wrl/client.h>
 
 namespace lyrics_render {
+
+namespace {
+constexpr float kRadiansPerDegree = 0.01745329252f;
+}
+
+float ResolveSplitAngle(float angle, bool fit, float cut, const D2D1_RECT_F& ink) {
+    if (!fit) return angle;
+    const float width = std::max(1.0f, ink.right - ink.left);
+    const float height = std::max(0.0f, ink.bottom - ink.top);
+    const float limit = std::atan(1.2f * height * std::min(cut, 1.0f - cut) / width)
+                      / kRadiansPerDegree;
+    return std::clamp(angle, -limit, limit);
+}
 
 void DrawEffectScript(ID2D1Factory* factory, ID2D1RenderTarget* target,
                       ID2D1SolidColorBrush* brush, const std::wstring& script,
@@ -109,14 +123,33 @@ void DrawScriptedParticles(ID2D1RenderTarget* target, ID2D1SolidColorBrush* brus
 
 void DrawLineTransitionEffect(ID2D1Factory* factory, ID2D1RenderTarget* target,
                               ID2D1SolidColorBrush* brush, const LyricFrameLayout& frame,
-                              const LyricBlockLayout& block, unsigned& script_budget) {
+                              const LyricBlockLayout& block, unsigned& script_budget, const D2D1_RECT_F* ink) {
     const auto& effect = *frame.display;
     const auto& rect = block.original;
     const auto seed = static_cast<uint32_t>(block.line);
     if (!effect.draw_script.empty() && effect.duration_ms > 0) {
+        EffectDrawFrame script_frame{frame.script_progress, block.original_width / frame.dpi_scale,
+                                     (rect.bottom - rect.top) / frame.dpi_scale, seed};
+        if (effect.split && ink) {
+            const float cx = (rect.left + rect.right) * 0.5f;
+            const float cy = (rect.top + rect.bottom) * 0.5f;
+            const float cut = ink->top + (ink->bottom - ink->top) * effect.split->cut;
+            script_frame.split_enabled = true;
+            script_frame.cut_y = (cut - cy) / frame.dpi_scale;
+            script_frame.ink_left = (ink->left - cx) / frame.dpi_scale;
+            script_frame.ink_right = (ink->right - cx) / frame.dpi_scale;
+            script_frame.cut_x = (script_frame.ink_left + script_frame.ink_right) * 0.5f;
+            const auto& split = *effect.split;
+            script_frame.cut_angle = ResolveSplitAngle(split.angle, split.fit_angle, split.cut, *ink)
+                                   * kRadiansPerDegree;
+            const float half_width = (ink->right - ink->left) * 0.5f;
+            const float half_height = std::max(cut - ink->top, ink->bottom - cut);
+            script_frame.cut_reach = std::min(half_width / std::max(0.0001f, std::abs(std::cos(script_frame.cut_angle))),
+                                              half_height / std::max(0.0001f, std::abs(std::sin(script_frame.cut_angle))))
+                                   / frame.dpi_scale;
+        }
         DrawEffectScript(factory, target, brush, effect.draw_script, rect,
-            {frame.script_progress, block.original_width / frame.dpi_scale,
-             (rect.bottom - rect.top) / frame.dpi_scale, seed}, frame.dpi_scale, script_budget);
+                         script_frame, frame.dpi_scale, script_budget);
     }
     if (effect.embers)
         DrawScriptedParticles(target, brush, *effect.embers, rect, block.original_width, seed,

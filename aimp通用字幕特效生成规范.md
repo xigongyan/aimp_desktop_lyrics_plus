@@ -33,6 +33,50 @@
 | out_bloom、in_bloom | 0 到 32 |
 | slot、preview_scale、preview_opacity | 分别为 0.1 到 0.5、0.25 到 1、0 到 1，用于接力布局 |
 
+
+### 横向分割转场
+
+横切属于单行（`single`）换句效果。在 `display` 对象中添加可选的 `split`，即可把退场字形沿同一条水平线裁成上下两片。裁切跟随各片段的平移和旋转。字形、渐变、描边和光晕一起被裁切。
+
+```json
+{
+  "cut": 0.5,
+  "split_ms": 35,
+  "separate_ms": 75,
+  "fade_start_ms": 200,
+  "fade_end_ms": 280,
+  "upper_x": 74,
+  "upper_y": -22,
+  "upper_rotation": -5,
+  "lower_x": -74,
+  "lower_y": 22,
+  "lower_rotation": 5
+}
+```
+
+- `cut` 从实际字形边界顶部向下计算，范围为 0.05～0.95。位移基于 96 DPI，范围为 −300～300。旋转为角度，范围为 −30°～30°，正值为顺时针。
+- 时间为相对换句起点的整数毫秒，须满足 `0 ≤ split_ms < separate_ms ≤ fade_start_ms < fade_end_ms < duration_ms`。切开之前旧句保持完整。`separate_ms` 时完成首段分离，随后加速飞离。`fade_end_ms` 后下一句开始入场，入场完成后恢复正常逐字进度。横切由独立时间轴控制，不可和换句 `progress_script` 同时设置。
+- Lua 换句脚本仍以原文排版矩形中心为原点，每帧只调用一次。启用横切时，`split_enabled` 为真，`cut_y` 是横斩线相对原点的 Y 坐标，`ink_left` 和 `ink_right` 是实际字形左右边界的相对坐标。三项均使用 96 DPI 逻辑单位。非横切脚本可继续使用 `width` 和 `height`。
+- 导出独立效果包时对应 `split1 cut split_ms separate_ms fade_start_ms fade_end_ms upper_x upper_y upper_rotation lower_x lower_y lower_rotation`，放在换句基本字段后、`draw1` 或 `particles1` 前。旧版插件不识别该扩展，使用此字段的字幕包应将目录条目的最低插件版本设为 `2.1.3` 或更高。
+
+[横断空间与苍蓝侵蚀示例](Effects/horizontal-split.aimpleffects)
+
+### 直线裁切扩展
+
+- `angle` 为角度，支持 −180°～180°，0° 水平，−90° 竖直。负值从左下指向右上。两片共享同一条裁切边界。
+- `fit_angle` 默认为 false。开启后根据字形宽高限制实际角度，并按字号、窗口高度限制飞离距离。需要固定横斩或纵斩时可关闭。
+- `incoming_ms` 默认跟随 `fade_end_ms`，可设为从 `separate_ms` 起至转场结束前的整数毫秒。 `full_opacity` 默认为 false，开启后未唱色按包内透明度渲染。
+- Lua 可用 `cut_x`、`cut_y`、`cut_reach`（96 DPI 逻辑单位）和 `cut_angle`（弧度）对齐斩光。切字脚本可用 `glyph_ms` 估算消散时长。
+- 带角度的独立效果记录使用 `split2`，在原字段末尾追加 `angle`。带扩展选项的记录使用 `split3`，在原字段末尾追加 `angle fit_angle incoming_ms full_opacity`（布尔值用 0/1，`incoming_ms=-1` 表示采用默认值）。
+- `impact_motion` 默认关闭。开启后断片在起手迅速分离、随后惯性滑行并逐渐下坠。独立效果记录使用 `split4`，字段顺序与 `split3` 相同。
+- 《新宿决战》需要支持 `split4` 的 Windows x64 插件。早期 v2.1.3 构建没有这组扩展，可能跳过效果或丢失角度。
+
+[新宿决战字幕包示例](Styles/新宿决战.aimplbundle)
+
+「新宿决战」以旧句字形中心为裁切基准，设定 −8° 的斜切角度，并在长句上收小实际角度。Lua 应用引擎传入的 `cut_angle` 和 `cut_reach` 绘制斩光，使光刃跨过实际字形并贴合切口。字幕断片在 162 ms 开始分离，在 189–315 ms 淡出，新句从 210 ms 起入场。
+
+发布到在线清单时，为字幕包保留稳定 ID `shinjuku-showdown`。当字幕包或字体的二进制内容变化时，同步更新下载路径、字节数及 SHA-256，并更新字幕包内置效果 ID 与清单的依赖记录。得意黑 TTF 可随清单分发，字体旁须保留原版 SIL OFL 1.1 授权文本。
+
 ### 单字染色 reveal
 
 | 字段 | 取值 |

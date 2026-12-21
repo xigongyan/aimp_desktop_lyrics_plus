@@ -51,6 +51,21 @@ struct EmberEffect {
     uint32_t ash_color = 0;
 };
 
+struct HorizontalSplit {
+    float cut = 0.5f;
+    float angle = 0.0f;
+    bool fit_angle = false;
+    bool full_opacity = false;
+    bool impact_motion = false;
+    int incoming_ms = -1;
+    int split_ms = 35;
+    int separate_ms = 75;
+    int fade_start_ms = 200;
+    int fade_end_ms = 280;
+    float upper_x = 64.0f, upper_y = -18.0f, upper_rotation = -5.0f;
+    float lower_x = -64.0f, lower_y = 18.0f, lower_rotation = 5.0f;
+};
+
 struct DisplayEffect {
     EffectInfo info;
     AnimationScript script;
@@ -63,6 +78,7 @@ struct DisplayEffect {
     float in_x = 0, in_y = 0, in_scale = 1;
     float out_bloom = 0, in_bloom = 0;
     float slot = 0.46f, preview_scale = 0.86f, preview_opacity = 0.65f;
+    std::optional<HorizontalSplit> split;
 };
 
 enum class EffectKind { Display, Reveal };

@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## [v2.1.3]
+
+- Add horizontal split transitions with independently moving and fading glyph fragments.
+- Give Lua line-transition effects access to the cut position and glyph ink bounds. Add a reusable split-and-reveal effect example.
+
 ## [v2.1.2]
 
 - Add a mirror connection dialog with connection testing, HTTP and HTTPS support, and authentication for HTTPS WebDAV mirrors.

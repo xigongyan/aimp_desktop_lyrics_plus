@@ -73,9 +73,35 @@ bool ReadEmbers(std::wistream& in, std::optional<EmberEffect>& result, bool scri
     return true;
 }
 
-bool ReadDrawScript(std::wistream& in, std::wstring& source) {
+bool ReadDrawScript(std::wistream& in, std::wstring& source, const HorizontalSplit* split = nullptr) {
     std::vector<EffectDrawCommand> commands;
-    return (in >> std::quoted(source)) && RunEffectDrawScript(source, {0.5f, 96, 48, 1}, commands);
+    EffectDrawFrame frame{0.5f, 96, 48, 1};
+    if (split) {
+        frame.split_enabled = true;
+        frame.cut_y = (split->cut - 0.5f) * frame.height;
+        frame.ink_left = -frame.width * 0.5f;
+        frame.ink_right = frame.width * 0.5f;
+    }
+    return (in >> std::quoted(source)) && RunEffectDrawScript(source, frame, commands);
+}
+
+bool ReadHorizontalSplit(std::wistream& in, DisplayEffect& mode, const std::wstring& marker) {
+    auto& split = mode.split.emplace();
+    if (!(in >> split.cut >> split.split_ms >> split.separate_ms >> split.fade_start_ms >> split.fade_end_ms
+          >> split.upper_x >> split.upper_y >> split.upper_rotation
+          >> split.lower_x >> split.lower_y >> split.lower_rotation)) return false;
+    if (marker != L"split1" && !(in >> split.angle)) return false;
+    if ((marker == L"split3" || marker == L"split4") &&
+        !(in >> split.fit_angle >> split.incoming_ms >> split.full_opacity)) return false;
+    if (marker == L"split4") split.impact_motion = true;
+    return !mode.relay && InRange(split.cut, 0.05f, 0.95f) && InRange(split.angle, -180, 180) &&
+        (split.incoming_ms == -1 || (split.incoming_ms >= split.separate_ms && split.incoming_ms < mode.duration_ms)) &&
+        split.split_ms >= 0 && split.split_ms < split.separate_ms &&
+        split.separate_ms <= split.fade_start_ms && split.fade_start_ms < split.fade_end_ms &&
+        split.fade_end_ms < mode.duration_ms &&
+        InRange(split.upper_x, -300, 300) && InRange(split.upper_y, -300, 300) &&
+        InRange(split.lower_x, -300, 300) && InRange(split.lower_y, -300, 300) &&
+        InRange(split.upper_rotation, -30, 30) && InRange(split.lower_rotation, -30, 30);
 }
 
 bool ReadDisplay(std::wistream& in, DisplayEffect& mode) {
@@ -95,16 +121,26 @@ bool ReadDisplay(std::wistream& in, DisplayEffect& mode) {
         InRange(mode.slot, 0.1f, 0.5f) && InRange(mode.preview_scale, 0.25f, 1) &&
         InRange(mode.preview_opacity, 0, 1);
     if (!valid || (in >> std::ws).eof()) return valid;
-    const auto start = in.tellg();
+    auto start = in.tellg();
     std::wstring marker;
     in >> marker;
+    if (marker == L"split1" || marker == L"split2" || marker == L"split3" || marker == L"split4") {
+        if (!ReadHorizontalSplit(in, mode, marker)) return false;
+        if ((in >> std::ws).eof()) return true;
+        start = in.tellg();
+        in >> marker;
+    }
     if (marker == L"script1") {
+        // A split uses its own millisecond timeline. It cannot also remap the
+        // timing through the ordinary transition progress expression.
+        if (mode.split) return false;
         in.seekg(start);
         if (!mode.script.Read(in)) return false;
         if ((in >> std::ws).eof()) return true;
         in >> marker;
     }
-    if (marker == L"draw1") return mode.duration_ms > 0 && ReadDrawScript(in, mode.draw_script);
+    if (marker == L"draw1") return mode.duration_ms > 0 &&
+        ReadDrawScript(in, mode.draw_script, mode.split ? &*mode.split : nullptr);
     return (marker == L"embers1" || marker == L"particles1") && mode.duration_ms > 0 &&
         ReadEmbers(in, mode.embers, marker == L"particles1");
 }
@@ -310,6 +346,17 @@ std::wstring EffectPack::Encode() const {
             << mode.in_x << ' ' << mode.in_y << ' ' << mode.in_scale << ' '
             << mode.out_bloom << ' ' << mode.in_bloom << ' '
             << mode.slot << ' ' << mode.preview_scale << ' ' << mode.preview_opacity;
+        if (mode.split) {
+            const auto& split = *mode.split;
+            const bool extended = split.fit_angle || split.incoming_ms >= 0 || split.full_opacity || split.impact_motion;
+            out << (split.impact_motion ? L" split4 " : extended ? L" split3 " :
+                    split.angle == 0.0f ? L" split1 " : L" split2 ") << split.cut << ' ' << split.split_ms << ' ' << split.separate_ms << ' '
+                << split.fade_start_ms << ' ' << split.fade_end_ms << ' '
+                << split.upper_x << ' ' << split.upper_y << ' ' << split.upper_rotation << ' '
+                << split.lower_x << ' ' << split.lower_y << ' ' << split.lower_rotation;
+            if (extended || split.angle != 0.0f) out << ' ' << split.angle;
+            if (extended) out << ' ' << split.fit_angle << ' ' << split.incoming_ms << ' ' << split.full_opacity;
+        }
         mode.script.Write(out);
         WriteEmbers(out, mode.embers);
         if (!mode.draw_script.empty()) out << L" draw1 " << std::quoted(mode.draw_script);

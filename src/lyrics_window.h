@@ -296,6 +296,7 @@ private:
     bool                m_has_d2d11_runtime = false;
     bool                m_effects_available = false;
     ID2D1StrokeStyle*    m_round_stroke = nullptr;
+    ID2D1Layer*          m_split_layer = nullptr;
     ID2D1Factory*        m_d2d_factory = nullptr;
     IDWriteFactory*      m_dw_factory  = nullptr;
     ID3D11Device*        m_d3d_device  = nullptr;

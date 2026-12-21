@@ -132,6 +132,12 @@
       "name": "雁引归心",
       "file": "雁引归心.aimplbundle",
       "description": "换句使用「雁过故园」，换字使用「流光回溯」。"
+    },
+    {
+      "id": "shinjuku-showdown",
+      "name": "新宿决战",
+      "file": "新宿决战.aimplbundle",
+      "description": "雨夜中苍蓝与绯红交锋，短促电光逐字掠过。一道白芯赤边的斩光切开旧句，碎光与细雨随断片飞离。"
     }
   ]
 }

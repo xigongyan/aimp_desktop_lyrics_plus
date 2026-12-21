@@ -99,7 +99,8 @@ int main() {
     EffectPack available;
     if (!EffectPack::Parse(
             L"AIMP-LYRIC-EFFECTS-1\n"
-            L"display example.slow-crossfade \"Slow\" - 420 single linear 0 0 1 0 0 1 0 0 0.46 0.86 0.65\n"
+            L"display example.slow-crossfade \"Slow\" - 420 single linear 0 0 1 0 0 1 0 0 0.46 0.86 0.65 "
+            L"split1 0.5 35 75 200 280 74 -22 -5 -74 22 5\n"
             L"reveal example.downward \"Downward\" - radial 0 1 0.18 0 0.975 0.74 "
             L"script1 \"t\" ahead1 3 script1 \"t 0.5 *\"\n"
             L"reveal example.other \"Other\" - fade 1 0 0.18 0 0.975 0.74\n", available)) return 12;
@@ -113,6 +114,8 @@ int main() {
     if (!round_trip || imported_name != original_name || included.displays.size() != 1 ||
         included.reveals.size() != 1 || !clean.Add(included) ||
         !MissingStyleEffects(imported, clean).empty() ||
+        !included.displays.front().split || included.displays.front().split->lower_rotation != 5 ||
+        included.displays.front().split->fade_end_ms != 280 ||
         included.reveals.front().mask != RevealMask::Radial ||
         included.reveals.front().preview_distance != 3 ||
         included.reveals.front().preview_script.Evaluate(0.5f, 0.0f) != 0.25f) return 14;

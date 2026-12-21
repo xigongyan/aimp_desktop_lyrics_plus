@@ -60,7 +60,7 @@ TChar* WINAPI AimpLyricPlugin::InfoGet(int Index) {
     case AIMP_PLUGIN_INFO_AUTHOR:
         return (TChar*)L"xigongyan (original author: 0x114514BB)";
     case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-        return (TChar*)L"[v2.1.2] Desktop lyrics overlay.";
+        return (TChar*)L"[v2.1.3] Desktop lyrics overlay.";
     default:
         return nullptr;
     }

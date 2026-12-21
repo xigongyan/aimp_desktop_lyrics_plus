@@ -97,6 +97,16 @@ int Execute(lua_State* state) {
     lua_pushnumber(state, frame.height); lua_setglobal(state, "height");
     lua_pushinteger(state, frame.seed); lua_setglobal(state, "seed");
     lua_pushboolean(state, frame.style_reversed); lua_setglobal(state, "style_reversed");
+    lua_pushboolean(state, frame.split_enabled); lua_setglobal(state, "split_enabled");
+    lua_pushnumber(state, frame.cut_y); lua_setglobal(state, "cut_y");
+    lua_pushnumber(state, frame.split_enabled ? frame.ink_left : -frame.width * 0.5f);
+    lua_setglobal(state, "ink_left");
+    lua_pushnumber(state, frame.split_enabled ? frame.ink_right : frame.width * 0.5f);
+    lua_setglobal(state, "ink_right");
+    lua_pushnumber(state, frame.cut_x); lua_setglobal(state, "cut_x");
+    lua_pushnumber(state, frame.cut_angle); lua_setglobal(state, "cut_angle");
+    lua_pushnumber(state, frame.cut_reach); lua_setglobal(state, "cut_reach");
+    lua_pushnumber(state, frame.glyph_ms); lua_setglobal(state, "glyph_ms");
     lua_pushcfunction(state, Sine); lua_setglobal(state, "sin");
     lua_pushcfunction(state, Cosine); lua_setglobal(state, "cos");
     const char* names[] = {"ellipse", "ring", "line", "polygon"};

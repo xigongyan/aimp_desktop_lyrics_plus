@@ -3,6 +3,7 @@
 #include "lyrics_render_internal.h"
 
 #include <algorithm>
+#include <string_view>
 #include <wrl/client.h>
 
 using lyrics_render::RenderFont;
@@ -27,6 +28,22 @@ static IDWriteTextFormat* create_fmt(IDWriteFactory* dw, const wchar_t* name,
 static RenderFont resolve_font(IDWriteFactory* factory, const LyricTheme& theme) {
     using Microsoft::WRL::ComPtr;
     RenderFont resolved{theme.font_name, theme.font_weight, theme.font_style};
+    if (theme.font_name == L"\u5F97\u610F\u9ED1") {
+        ComPtr<IDWriteFontCollection> fonts;
+        if (SUCCEEDED(factory->GetSystemFontCollection(&fonts))) {
+            UINT32 index = 0;
+            BOOL found = FALSE;
+            fonts->FindFamilyName(theme.font_name.c_str(), &index, &found);
+            if (!found) {
+                for (const auto* family : {L"Smiley Sans Oblique", L"Smiley Sans",
+                                            L"Source Han Sans SC", L"\u601D\u6E90\u9ED1\u4F53"}) {
+                    if (FAILED(fonts->FindFamilyName(family, &index, &found)) || !found) continue;
+                    const bool primary = std::wstring_view(family).find(L"Smiley") == 0;
+                    return {family, primary ? theme.font_weight : DWRITE_FONT_WEIGHT_HEAVY, theme.font_style};
+                }
+            }
+        }
+    }
     LOGFONTW lf = {};
     if (theme.font_name.size() >= LF_FACESIZE) return resolved;
     wcscpy_s(lf.lfFaceName, theme.font_name.c_str());

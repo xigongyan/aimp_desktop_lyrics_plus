@@ -5,6 +5,8 @@
 
 namespace lyrics_render {
 
+float ResolveSplitAngle(float angle, bool fit, float cut, const D2D1_RECT_F& ink);
+
 void DrawEffectScript(ID2D1Factory* factory, ID2D1RenderTarget* target,
                       ID2D1SolidColorBrush* brush, const std::wstring& script,
                       const D2D1_RECT_F& bounds, const EffectDrawFrame& frame, float scale,
@@ -19,6 +21,7 @@ struct LyricFrameLayout;
 
 void DrawLineTransitionEffect(ID2D1Factory* factory, ID2D1RenderTarget* target,
                               ID2D1SolidColorBrush* brush, const LyricFrameLayout& frame,
-                              const LyricBlockLayout& block, unsigned& script_budget);
+                              const LyricBlockLayout& block, unsigned& script_budget,
+                              const D2D1_RECT_F* ink = nullptr);
 
 } // namespace lyrics_render

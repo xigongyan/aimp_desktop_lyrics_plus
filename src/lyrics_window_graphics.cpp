@@ -43,6 +43,7 @@ ID2D1RenderTarget* LyricsWindow::RenderTarget() const {
 }
 
 void LyricsWindow::DiscardTargetResources() {
+    if (m_split_layer) { m_split_layer->Release(); m_split_layer = nullptr; }
     if (m_effect_brush) { m_effect_brush->Release(); m_effect_brush = nullptr; }
     if (m_brush)       { m_brush->Release();       m_brush       = nullptr; }
     if (m_fill_brush)  { m_fill_brush->Release();  m_fill_brush  = nullptr; }
