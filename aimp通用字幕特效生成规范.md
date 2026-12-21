@@ -59,8 +59,6 @@
 - Lua 换句脚本仍以原文排版矩形中心为原点，每帧只调用一次。启用横切时，`split_enabled` 为真，`cut_y` 是横斩线相对原点的 Y 坐标，`ink_left` 和 `ink_right` 是实际字形左右边界的相对坐标。三项均使用 96 DPI 逻辑单位。非横切脚本可继续使用 `width` 和 `height`。
 - 导出独立效果包时对应 `split1 cut split_ms separate_ms fade_start_ms fade_end_ms upper_x upper_y upper_rotation lower_x lower_y lower_rotation`，放在换句基本字段后、`draw1` 或 `particles1` 前。旧版插件不识别该扩展，使用此字段的字幕包应将目录条目的最低插件版本设为 `2.1.3` 或更高。
 
-[横断空间与苍蓝侵蚀示例](Effects/horizontal-split.aimpleffects)
-
 ### 直线裁切扩展
 
 - `angle` 为角度，支持 −180°～180°，0° 水平，−90° 竖直。负值从左下指向右上。两片共享同一条裁切边界。
